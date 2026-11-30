@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+
+import { defaultSettings } from '@/core/defaults'
+
+import { PrintGeometrySection } from './PrintGeometrySection'
+
+function renderSection(litho: boolean, nozzleMm?: number) {
+  const onChange = vi.fn()
+  const s = defaultSettings()
+  if (nozzleMm !== undefined) s.print = { ...s.print, nozzleMm }
+  render(
+    <PrintGeometrySection
+      print={s.print}
+      defaults={s.print}
+      litho={litho}
+      nBase={5}
+      actualBase={0.5}
+      heightMm={200}
+      widthMm={150}
+      units="mm"
+      printers={[]}
+      printerId={null}
+      onSelectPrinter={vi.fn()}
+      onChange={onChange}
+    />,
+  )
+  return { onChange }
+}
+
+describe('PrintGeometrySection', () => {
+  it('relief mode shows Model Detail and no Nozzle control', () => {
+    renderSection(false)
+    expect(screen.getByLabelText('Model Detail')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Nozzle')).not.toBeInTheDocument()
+  })
+
+  it('lithophane mode swaps in the Nozzle control and reports nozzleMm changes', () => {
+    const { onChange } = renderSection(true)
+    expect(screen.queryByLabelText('Model Detail')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Nozzle'), { target: { value: '0.6' } })
+    expect(onChange).toHaveBeenCalledWith({ nozzleMm: 0.6 })
+  })
+
+  it('renders an option for a nozzle value outside the standard list (no silent mismatch)', () => {
+    renderSection(true, 0.5) // e.g. a printer-profile-driven nozzle not in NOZZLE_OPTIONS
+    const select = screen.getByLabelText('Nozzle') as HTMLSelectElement
+    expect(select.value).toBe('0.5') // the control shows the actual state, not the first option
+    expect(screen.getByRole('option', { name: /0\.5 mm/ })).toBeInTheDocument()
+  })
+})

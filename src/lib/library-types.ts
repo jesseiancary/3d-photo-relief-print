@@ -7,6 +7,7 @@
 import { z } from 'zod'
 
 import {
+  DEFAULT_NOZZLE_MM,
   LITHO_CEIL_MM,
   LITHO_FLOOR_MM,
   MAX_FILAMENTS,
@@ -55,6 +56,7 @@ export const printerProfileDTOSchema = z.object({
   layerMm: z.number(),
   firstLayerMm: z.number(),
   pitchMm: z.number(),
+  nozzleMm: z.number(),
   cornerRadius: z.number(),
 })
 export type PrinterProfileDTO = z.infer<typeof printerProfileDTOSchema>
@@ -103,6 +105,11 @@ export const printerInputSchema = z.object({
   layerMm: z.number().positive(),
   firstLayerMm: z.number().positive(),
   pitchMm: z.number().positive(),
+  // Required (NOT defaulted): the current client always sends it, and a default here would survive
+  // `printerInputSchema.partial()` in printerUpdateSchema — a nozzle-omitting PATCH would then reset a
+  // saved printer's nozzle to the default (partial update must mean "don't touch"). Old printer docs are
+  // instead backfilled on READ in printerProfileToDTO.
+  nozzleMm: z.number().positive(),
   // corner rounding as a percent of the longer footprint dimension (see PrintSettings.cornerRadius).
   cornerRadius: z.number().min(0).max(10),
 })
@@ -123,6 +130,10 @@ export const settingsSchema = z.object({
     layerMm: z.number().positive(),
     firstLayerMm: z.number().positive(),
     pitchMm: z.number().positive(),
+    // Defaulted (not just required) so an inbound body from a client built before this field existed
+    // backfills it here, matching the read path (mergeSettings/settingsToWire) — the migration and
+    // validation layers stay consistent instead of writes hard-failing on the missing field.
+    nozzleMm: z.number().positive().default(DEFAULT_NOZZLE_MM),
     cornerRadius: z.number().min(0).max(10),
   }),
   adjust: z.object({

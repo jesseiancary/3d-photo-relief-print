@@ -2,6 +2,7 @@ import { Hint } from '@/components/Hint'
 import { NumberField } from '@/components/NumberField'
 import { Section } from '@/components/Section'
 import { Slider } from '@/components/Slider'
+import { NOZZLE_OPTIONS } from '@/core/defaults'
 import type { PrintSettings } from '@/core/types'
 import type { PrinterProfileDTO, UnitsPref } from '@/lib/library-types'
 import { formatSize, MM_PER_IN, sizeDigits, toMm, unitLabel } from '@/lib/units'
@@ -41,6 +42,12 @@ export function PrintGeometrySection({
   const inMm = units === 'mm'
   // Round the displayed value with the same precision as the readout (sizeDigits) so they agree.
   const factor = 10 ** sizeDigits(units)
+  // Always include the current nozzle as an option, even if it's outside the standard list (e.g. a
+  // printer-profile-driven value) — otherwise the controlled <select> would show no selection and
+  // silently mismatch state.
+  const nozzleOptions = (NOZZLE_OPTIONS as readonly number[]).includes(p.nozzleMm)
+    ? NOZZLE_OPTIONS
+    : [...NOZZLE_OPTIONS, p.nozzleMm].sort((a, b) => a - b)
   return (
     <Section title="Print Geometry">
       {printers.length > 0 && (
@@ -139,20 +146,41 @@ export function PrintGeometrySection({
               onChange={(v) => v && v >= 0.08 && onChange({ firstLayerMm: Math.min(0.4, v) })}
             />
           </div>
-          <div className="grid min-w-0 gap-1">
-            <label htmlFor="pitch" className="text-label">
-              Model Detail
-            </label>
-            <select
-              id="pitch"
-              value={p.pitchMm}
-              onChange={(e) => onChange({ pitchMm: Number(e.target.value) })}
-            >
-              <option value={0.1}>Fine · 0.10 mm grid</option>
-              <option value={0.15}>Medium · 0.15 mm grid</option>
-              <option value={0.2}>Coarse · 0.20 mm grid (smaller file)</option>
-            </select>
-          </div>
+          {litho ? (
+            // A lithophane's detail is bounded by the nozzle, so it meshes at a nozzle-derived pitch —
+            // this governs its resolution in place of the relief Model-Detail grid.
+            <div className="grid min-w-0 gap-1">
+              <label htmlFor="nozzle" className="text-label">
+                Nozzle
+              </label>
+              <select
+                id="nozzle"
+                value={p.nozzleMm}
+                onChange={(e) => onChange({ nozzleMm: Number(e.target.value) })}
+              >
+                {nozzleOptions.map((mm) => (
+                  <option key={mm} value={mm}>
+                    {mm.toFixed(1)} mm nozzle
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="grid min-w-0 gap-1">
+              <label htmlFor="pitch" className="text-label">
+                Model Detail
+              </label>
+              <select
+                id="pitch"
+                value={p.pitchMm}
+                onChange={(e) => onChange({ pitchMm: Number(e.target.value) })}
+              >
+                <option value={0.1}>Fine · 0.10 mm grid</option>
+                <option value={0.15}>Medium · 0.15 mm grid</option>
+                <option value={0.2}>Coarse · 0.20 mm grid (smaller file)</option>
+              </select>
+            </div>
+          )}
           <Hint>
             The 3MF carries these layer heights and the swaps, so the slicer loads them for you.
           </Hint>

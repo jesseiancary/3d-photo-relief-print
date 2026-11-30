@@ -86,6 +86,23 @@ describe('createHandler', () => {
     expect(done.triangles).toBeGreaterThan(0)
   }, 15000)
 
+  it('meshes lithophanes at the nozzle-derived pitch — a bigger nozzle yields far fewer triangles', () => {
+    const trisFor = (nozzleMm: number) => {
+      const { posts, handle } = harness()
+      handle({ kind: 'load', bitmap: fakeBitmap })
+      const s = smallSettings()
+      s.mode = 'lithophane'
+      s.print.nozzleMm = nozzleMm
+      handle({ kind: 'export', reqId: 1, settings: s, title: 'l', template: null, bedMm: 256 })
+      const done = posts.find((p) => p.kind === 'exported')
+      if (done?.kind !== 'exported') throw new Error('no lithophane export')
+      return done.triangles
+    }
+    const fine = trisFor(0.2) // pitch 0.1
+    const coarse = trisFor(0.6) // pitch 0.3 → ~3× coarser per axis → ~9× fewer top triangles
+    expect(coarse).toBeLessThan(fine / 4)
+  }, 15000)
+
   it('reports an error when exporting with no image loaded', () => {
     const { posts, handle } = harness()
     handle({

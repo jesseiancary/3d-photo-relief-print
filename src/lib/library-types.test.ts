@@ -7,6 +7,8 @@ import {
   filamentProfileCreateSchema,
   filamentSchema,
   preferencesUpdateSchema,
+  printerInputSchema,
+  printerUpdateSchema,
   projectCreateSchema,
   settingsSchema,
   templateCreateSchema,
@@ -81,6 +83,30 @@ describe('preferencesUpdateSchema', () => {
   })
 })
 
+describe('printerInputSchema / printerUpdateSchema', () => {
+  const full = {
+    name: 'P1S',
+    bedMm: 256,
+    layerMm: 0.08,
+    firstLayerMm: 0.16,
+    pitchMm: 0.1,
+    nozzleMm: 0.6,
+    cornerRadius: 0,
+  }
+
+  it('requires nozzleMm on create (no silent default)', () => {
+    const { nozzleMm: _drop, ...noNozzle } = full
+    expect(printerInputSchema.safeParse(noNozzle).success).toBe(false)
+    expect(printerInputSchema.parse(full).nozzleMm).toBe(0.6)
+  })
+
+  it('a partial update that omits nozzleMm does NOT inject one (omit = don’t touch)', () => {
+    // Guards against a .default() leaking through .partial() and overwriting a saved printer's nozzle.
+    expect('nozzleMm' in printerUpdateSchema.parse({ bedMm: 180 })).toBe(false)
+    expect(printerUpdateSchema.parse({ nozzleMm: 0.6 }).nozzleMm).toBe(0.6)
+  })
+})
+
 describe('settingsSchema', () => {
   it('accepts the default settings and strips filament ids', () => {
     const parsed = settingsSchema.parse(defaultSettings())
@@ -101,6 +127,13 @@ describe('settingsSchema', () => {
     const s = defaultSettings()
     const bad = { ...s, lithophane: { ...s.lithophane, minMm: 3, maxMm: 1 } }
     expect(settingsSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('backfills a missing print.nozzleMm (write path tolerates old clients, like reads do)', () => {
+    const s = defaultSettings()
+    const { nozzleMm: _drop, ...printNoNozzle } = s.print
+    const parsed = settingsSchema.parse({ ...s, print: printNoNozzle })
+    expect(parsed.print.nozzleMm).toBe(0.4)
   })
 })
 

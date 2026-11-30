@@ -30,7 +30,7 @@ function persistPrinterId(id: string | null) {
 /**
  * The selected printer profile. Mirrors useTemplate: holds the user's saved printers (empty when
  * signed out) and the active selection (persisted to localStorage). Selecting a profile pushes its
- * geometry (`layer/firstLayer/pitch/cornerRadius`) into `settings.print` via the injected `applyPrint`
+ * geometry (`layer/firstLayer/pitch/nozzle/cornerRadius`) into `settings.print` via the injected `applyPrint`
  * and exposes `bedMm` (which lives outside Settings) for the oversize warning + 3MF plate centering.
  * `baseMm`/`heightIn` are per-image and never overridden. Falls back to DEFAULT_BED_MM when manual.
  */
@@ -98,6 +98,7 @@ export function usePrinter(applyPrint: (patch: Partial<PrintSettings>) => void, 
         layerMm: p.layerMm,
         firstLayerMm: p.firstLayerMm,
         pitchMm: p.pitchMm,
+        nozzleMm: p.nozzleMm,
         cornerRadius: p.cornerRadius,
       })
       sayRef.current(`Printer: ${p.name} · ${p.bedMm} mm bed`)

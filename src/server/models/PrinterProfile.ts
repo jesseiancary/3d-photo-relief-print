@@ -13,6 +13,7 @@ const PrinterProfileSchema = new Schema(
     layerMm: { type: Number, required: true },
     firstLayerMm: { type: Number, required: true },
     pitchMm: { type: Number, required: true },
+    nozzleMm: { type: Number, required: true },
     cornerRadius: { type: Number, required: true },
   },
   { timestamps: true, collection: 'printerProfiles' },

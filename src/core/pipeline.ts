@@ -1,4 +1,4 @@
-import { LITHO_MAX_SLOPE_DEG } from './defaults'
+import { LITHO_MAX_SLOPE_DEG, LITHO_PITCH_PER_NOZZLE } from './defaults'
 import { adjust, quantize, slopeLimit, type Gray } from './image'
 import { cornerMask, fixPinches, heightmapMesh, terraceMesh, type Mesh } from './mesh'
 import {
@@ -9,7 +9,7 @@ import {
   toneLut,
   type TonePlan,
 } from './tones'
-import type { Filament, LithophaneSettings, Settings } from './types'
+import type { Filament, LithophaneSettings, PrintSettings, Settings } from './types'
 
 /** The synthetic single filament a lithophane prints in (the translucent material). */
 export function lithophaneFilament(l: LithophaneSettings): Filament {
@@ -106,6 +106,16 @@ export function buildMesh(
   if (keep) for (let i = 0; i < H.length; i++) if (!keep[i]) H[i] = 0
   const pinches = fixPinches(H, cols, rows)
   return { mesh: terraceMesh(H, cols, rows, zs, pitch), pinches }
+}
+
+/**
+ * Mesh grid pitch (mm) for a lithophane: a fraction of the nozzle, NOT the relief Model-Detail pitch.
+ * A lithophane's XY detail is bounded by the nozzle, so meshing much finer than that only inflates the
+ * triangle count (and the slicer discards it). Half-nozzle keeps all printable detail while cutting the
+ * mesh ~4× vs the default 0.1 mm grid. Relief keeps using `print.pitchMm`.
+ */
+export function lithophanePitch(print: PrintSettings): number {
+  return print.nozzleMm * LITHO_PITCH_PER_NOZZLE
 }
 
 /**

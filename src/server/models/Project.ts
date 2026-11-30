@@ -28,6 +28,7 @@ const SettingsSchema = new Schema(
         layerMm: Number,
         firstLayerMm: Number,
         pitchMm: Number,
+        nozzleMm: Number,
         cornerRadius: Number,
       },
       sub,
