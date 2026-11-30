@@ -8,6 +8,7 @@
  */
 import { strFromU8, unzipSync } from 'fflate'
 
+import defaultLithophaneTemplate from './defaultLithophaneTemplate.json'
 import defaultTemplate from './defaultTemplate.json'
 import type { Filament, PrintSettings } from './types'
 
@@ -26,6 +27,10 @@ export interface TemplateSummary {
 }
 
 export const DEFAULT_TEMPLATE = defaultTemplate as SlicerTemplate
+
+/** Built-in template for lithophane exports: a real Bambu lithophane project (100% infill, 0.12 mm
+ *  layers, 3 walls, lithophane speeds). Single translucent material — only slot 0 is recolored. */
+export const DEFAULT_LITHOPHANE_TEMPLATE = defaultLithophaneTemplate as SlicerTemplate
 
 export function summarize(t: SlicerTemplate): TemplateSummary {
   const c = t.config

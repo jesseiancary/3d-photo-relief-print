@@ -71,6 +71,21 @@ describe('createHandler', () => {
     expect(done.triangles).toBeGreaterThan(0)
   })
 
+  // Heavier than the relief export: the lithophane path runs slopeLimit (64 Jacobi passes) on the
+  // full-res grid, so it needs headroom over the 5 s default — comfortable uninstrumented (~1 s), but
+  // v8 coverage + 39 parallel workers can push it past 5 s.
+  it('exports a lithophane via the smooth heightmap path', () => {
+    const { posts, handle } = harness()
+    handle({ kind: 'load', bitmap: fakeBitmap })
+    const s = smallSettings()
+    s.mode = 'lithophane'
+    handle({ kind: 'export', reqId: 5, settings: s, title: 'litho', template: null, bedMm: 256 })
+    const done = posts.find((p) => p.kind === 'exported')
+    if (done?.kind !== 'exported') throw new Error('no lithophane export')
+    expect(done.bytes.byteLength).toBeGreaterThan(0)
+    expect(done.triangles).toBeGreaterThan(0)
+  }, 15000)
+
   it('reports an error when exporting with no image loaded', () => {
     const { posts, handle } = harness()
     handle({

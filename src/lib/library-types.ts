@@ -6,7 +6,14 @@
 
 import { z } from 'zod'
 
-import { MAX_FILAMENTS, MAX_TONES, MIN_FILAMENTS, MIN_TONES } from '@/core/defaults'
+import {
+  LITHO_CEIL_MM,
+  LITHO_FLOOR_MM,
+  MAX_FILAMENTS,
+  MAX_TONES,
+  MIN_FILAMENTS,
+  MIN_TONES,
+} from '@/core/defaults'
 
 export const themePrefSchema = z.enum(['light', 'dark', 'system'])
 export const unitsPrefSchema = z.enum(['mm', 'in'])
@@ -109,6 +116,7 @@ export const preferencesUpdateSchema = preferencesSchema.partial()
 // A full app Settings as it crosses the wire. Filament ids are stripped by `filamentSchema` (they're
 // re-minted client-side on load, via settingsFromDoc). Bounds mirror core/types.ts + the UI ranges.
 export const settingsSchema = z.object({
+  mode: z.enum(['relief', 'lithophane']),
   print: z.object({
     heightIn: z.number().positive(),
     baseMm: z.number().min(0),
@@ -130,6 +138,14 @@ export const settingsSchema = z.object({
   }),
   crop: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }),
   filaments: z.array(filamentSchema).min(MIN_FILAMENTS).max(MAX_FILAMENTS),
+  lithophane: z
+    .object({
+      color: z.string().min(1),
+      minMm: z.number().min(LITHO_FLOOR_MM).max(LITHO_CEIL_MM),
+      maxMm: z.number().min(LITHO_FLOOR_MM).max(LITHO_CEIL_MM),
+    })
+    // Reject an inverted/degenerate range at the boundary; a min ≥ max yields a toneless lithophane.
+    .refine((l) => l.minMm < l.maxMm, 'min thickness must be less than max thickness'),
 })
 
 // The full slicer template (summary + verbatim config). Served by GET /api/templates/[id] for the

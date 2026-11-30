@@ -22,7 +22,8 @@ interface Props {
   usingWorker: boolean
   onExport: () => void
   onPlainExport: () => void
-  onWedge: () => void
+  /** Omitted for single-material modes (lithophane), where a per-filament step wedge is meaningless. */
+  onWedge?: () => void
 }
 
 export function ExportCard({
@@ -69,9 +70,11 @@ export function ExportCard({
         >
           Plain 3MF
         </Button>
-        <Button variant="ghost" disabled={!!busy} onClick={onWedge}>
-          Step Wedge
-        </Button>
+        {onWedge && (
+          <Button variant="ghost" disabled={!!busy} onClick={onWedge}>
+            Step Wedge
+          </Button>
+        )}
       </div>
       {busy && (
         <div
@@ -101,8 +104,9 @@ export function ExportCard({
       )}
       <Hint className="grow basis-full">
         Export 3MF builds a {printerName} project with the swaps loaded. Plain 3MF is geometry only,
-        plus a swap-instructions.txt, for other slicers. The step wedge prints one patch per layer
-        of each filament so you can check TD values.
+        plus a swap-instructions.txt, for other slicers.
+        {onWedge &&
+          ' The step wedge prints one patch per layer of each filament so you can check TD values.'}
         {!usingWorker &&
           ' Processing is running on the main thread in this browser, so large exports may pause the page.'}
       </Hint>

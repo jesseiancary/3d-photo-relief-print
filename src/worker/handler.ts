@@ -1,7 +1,15 @@
 /** Runs in the Web Worker (or on the main thread as a fallback when workers are unavailable). */
 import { applyCornerAlpha, gridFor, histogram, rgbaToGray, type Gray } from '../core/image'
 import { cornerMask } from '../core/mesh'
-import { buildMesh, grayRGBA, process, simulatedRGBA, stepWedge } from '../core/pipeline'
+import {
+  buildLithophaneMesh,
+  buildMesh,
+  exportFilaments,
+  grayRGBA,
+  process,
+  simulatedRGBA,
+  stepWedge,
+} from '../core/pipeline'
 import { write3mf } from '../core/threemf'
 import type { CropSettings } from '../core/types'
 import type { Request, Response } from './protocol'
@@ -94,22 +102,28 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         const src = grayAt(g.cols, g.rows, rect)
         const p = process(src, s, g.mmPerPx)
         const hist = histogram(src)
-        const sim = simulatedRGBA(p.tones, p.plan)
+        const litho = s.mode === 'lithophane'
+        const adj = grayRGBA(p.adjusted)
+        // Lithophane prints a smooth heightmap, so its backlit look is just the (continuous) adjusted
+        // grey — reuse `adj` (a clone, since applyCornerAlpha mutates it) instead of re-rasterizing or
+        // rendering the discrete tone palette, so the preview matches the print.
+        const sim = litho ? adj.slice() : simulatedRGBA(p.tones, p.plan)
         const keep = cornerMask(
           g.cols,
           g.rows,
           (s.print.cornerRadius / 100) * Math.max(g.cols, g.rows),
         )
         applyCornerAlpha(sim, keep)
-        const adj = grayRGBA(p.adjusted)
+        // Lithophane's heightmap samples are grid vertices, so its footprint is one pitch smaller than
+        // the cell-based relief grid — report that so the preview size matches the exported model.
         post(
           {
             kind: 'preview',
             reqId,
             cols: g.cols,
             rows: g.rows,
-            widthMm: full.widthMm,
-            heightMm,
+            widthMm: litho ? (full.cols - 1) * full.mmPerPx : full.widthMm,
+            heightMm: litho ? (full.rows - 1) * full.mmPerPx : heightMm,
             sim,
             adj,
             plan: p.plan,
@@ -128,21 +142,22 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         post({ kind: 'progress', reqId, stage: 'Processing image', frac: 0.05 })
         const p = process(grayAt(g.cols, g.rows, rect), s, g.mmPerPx)
         post({ kind: 'progress', reqId, stage: 'Building mesh', frac: 0.25 })
-        const { mesh, pinches } = buildMesh(
-          p.tones,
-          g.cols,
-          g.rows,
-          p.plan,
-          g.mmPerPx,
-          s.print.cornerRadius,
-        )
-        const sizeMm: [number, number] = [g.widthMm, g.heightMm]
+        // Lithophane: smooth heightmap mesh (continuous top). Its samples are grid vertices, so the
+        // footprint is one pitch smaller than the terraced relief mesh — pass that true size for
+        // centering. Relief keeps the terraced builder and [widthMm, heightMm] unchanged.
+        const litho = s.mode === 'lithophane'
+        const { mesh, pinches } = litho
+          ? buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+          : buildMesh(p.tones, g.cols, g.rows, p.plan, g.mmPerPx, s.print.cornerRadius)
+        const sizeMm: [number, number] = litho
+          ? [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx]
+          : [g.widthMm, g.heightMm]
         const bytes = write3mf(
           {
             mesh,
             title: req.title,
             plan: p.plan,
-            filaments: s.filaments,
+            filaments: exportFilaments(s),
             print: s.print,
             template: req.template,
             sizeMm,

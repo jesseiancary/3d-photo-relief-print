@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { Button } from '@/components/Button'
+import { ColorSwatch } from '@/components/ColorSwatch'
 import { Hint } from '@/components/Hint'
 import { FILAMENT_PRESETS, MAX_FILAMENTS, MIN_FILAMENTS, newId } from '@/core/defaults'
 import { autoLayers, type Band } from '@/core/tones'
@@ -81,13 +82,11 @@ export function FilamentStack({ filaments, bands, print, onChange, onStatus }: F
               className="grid gap-1.5 rounded-control border border-line bg-surface-2 p-2"
             >
               <div className="flex items-center gap-1.5">
-                <input
+                <ColorSwatch
                   id={`fil-color-${f.id}`}
-                  className="swatch-input"
-                  type="color"
-                  value={f.color.length === 7 ? f.color : '#888888'}
-                  aria-label={`${f.name} color`}
-                  onChange={(e) => update(i, { color: e.target.value.toUpperCase() })}
+                  value={f.color}
+                  label={`${f.name} color`}
+                  onChange={(color) => update(i, { color })}
                 />
                 <input
                   id={`fil-name-${f.id}`}

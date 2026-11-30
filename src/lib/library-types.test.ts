@@ -96,6 +96,12 @@ describe('settingsSchema', () => {
     const bad = { ...defaultSettings(), tones: { mode: 'sketch', count: 8 } }
     expect(settingsSchema.safeParse(bad).success).toBe(false)
   })
+
+  it('rejects an inverted lithophane thickness range', () => {
+    const s = defaultSettings()
+    const bad = { ...s, lithophane: { ...s.lithophane, minMm: 3, maxMm: 1 } }
+    expect(settingsSchema.safeParse(bad).success).toBe(false)
+  })
 })
 
 describe('projectCreateSchema', () => {

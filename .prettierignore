@@ -10,6 +10,7 @@ package-lock.json
 
 # Generated / verbatim slicer project (kept byte-for-byte)
 src/core/defaultTemplate.json
+src/core/defaultLithophaneTemplate.json
 
 # TS build info
 *.tsbuildinfo

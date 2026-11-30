@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
-import { bruteMedian, randGray } from '@/test/helpers'
+import { bruteMedian, maxNbrStep, randGray } from '@/test/helpers'
 
-import { adjust, gridFor, histogram, median, quantize, rgbaToGray, type Gray } from './image'
+import {
+  adjust,
+  gridFor,
+  histogram,
+  median,
+  quantize,
+  rgbaToGray,
+  slopeLimit,
+  type Gray,
+} from './image'
+
+function cliff(w: number, h: number, lo: number, hi: number): Gray {
+  const data = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = x < w / 2 ? lo : hi
+  return { w, h, data }
+}
 
 describe('image ops', () => {
   it('median matches brute force', () => {
@@ -92,5 +107,45 @@ describe('image ops', () => {
     expect(g.data[1]).toBe(255)
     expect(g.data[2]).toBe(Math.round(255 * (1 - 128 / 255))) // ~128
     expect(g.data[3]).toBe(255) // transparent reads as white regardless of rgb
+  })
+})
+
+describe('slopeLimit', () => {
+  it('spreads a hard cliff until every neighbour step is under the cap', () => {
+    const before = cliff(21, 5, 0, 255)
+    expect(maxNbrStep(before)).toBe(255)
+    const after = slopeLimit(before, 40)
+    expect(maxNbrStep(after)).toBeLessThanOrEqual(41) // cap + 1 for the final rounding
+  })
+
+  it('leaves a gradient already under the cap untouched (selective)', () => {
+    const data = new Uint8Array(11 * 3)
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 11; x++) data[y * 11 + x] = x * 10 // steps of 10
+    const g: Gray = { w: 11, h: 3, data }
+    const out = slopeLimit(g, 50) // cap 50 > step 10
+    expect(Array.from(out.data)).toEqual(Array.from(data))
+  })
+
+  it('leaves a flat field untouched', () => {
+    const g: Gray = { w: 8, h: 6, data: new Uint8Array(48).fill(128) }
+    expect(Array.from(slopeLimit(g, 20).data)).toEqual(Array.from(g.data))
+  })
+
+  it('keeps every value within the input range', () => {
+    const out = slopeLimit(cliff(31, 4, 50, 200), 15)
+    for (const v of out.data) {
+      expect(v).toBeGreaterThanOrEqual(50)
+      expect(v).toBeLessThanOrEqual(200)
+    }
+    expect(maxNbrStep(out)).toBeLessThanOrEqual(16)
+  })
+
+  it('is a no-op (fresh copy) when the cap cannot be exceeded or is non-positive', () => {
+    const g = cliff(10, 2, 0, 255)
+    for (const cap of [255, 300, 0, -5]) {
+      const out = slopeLimit(g, cap)
+      expect(Array.from(out.data)).toEqual(Array.from(g.data))
+      expect(out.data).not.toBe(g.data) // a distinct buffer, never the input
+    }
   })
 })

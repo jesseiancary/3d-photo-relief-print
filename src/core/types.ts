@@ -42,6 +42,19 @@ export interface ToneSettings {
   count: number
 }
 
+/** Top-level output mode. 'relief' is the reflective HueForge-style stack; 'lithophane' is a single
+ *  translucent material whose local thickness modulates backlight (thin = bright, thick = dark). */
+export type AppMode = 'relief' | 'lithophane'
+
+export interface LithophaneSettings {
+  /** the single translucent material, #rrggbb (default white) */
+  color: string
+  /** thinnest point (brightest pixel), mm */
+  minMm: number
+  /** thickest point (darkest pixel), mm */
+  maxMm: number
+}
+
 /** Crop rectangle in normalized fractions of the source image (0..1); full frame = {0,0,1,1}. */
 export interface CropSettings {
   x: number
@@ -51,11 +64,13 @@ export interface CropSettings {
 }
 
 export interface Settings {
+  mode: AppMode
   print: PrintSettings
   adjust: AdjustSettings
   tones: ToneSettings
   crop: CropSettings
   filaments: Filament[]
+  lithophane: LithophaneSettings
 }
 
 export type RGB = [number, number, number]

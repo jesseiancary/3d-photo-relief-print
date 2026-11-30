@@ -119,14 +119,20 @@ export function terraceMesh(
   zs: number[],
   pitch: number,
 ): Mesh {
-  if (zs.length > 16) throw new Error('at most 15 heights')
+  // H is a Uint8Array of height indices, so at most 256 distinct heights (0 = bed). Relief uses a
+  // handful; a lithophane terraces one level per printed layer (tens of them), hence no 15-height cap.
+  if (zs.length > 256) throw new Error('at most 255 heights')
   const pos = new Grow((n) => new Float32Array(n), 1 << 20)
   const tri = new Grow((n) => new Uint32Array(n), 1 << 21)
   const vmap = new Map<number, number>()
   const W1 = cols + 1
+  // Pack the vertex-dedup key as (corner index)·heightBase + height; heightBase must exceed the max
+  // height index so distinct (corner, height) pairs never collide. zs.length is that bound. (Named
+  // distinctly from the loop-local `B` slice vars below, which mean something else entirely.)
+  const heightBase = zs.length
 
   const vert = (x: number, y: number, h: number) => {
-    const key = (y * W1 + x) * 16 + h
+    const key = (y * W1 + x) * heightBase + h
     let id = vmap.get(key)
     if (id === undefined) {
       id = pos.n / 3
@@ -275,6 +281,161 @@ export function terraceMesh(
       }
       x = x1
     }
+  }
+
+  return { positions: pos.done(), triangles: tri.done() }
+}
+
+/**
+ * Heightmap mesher (lithophane): turns a grid of per-POINT continuous thicknesses into one watertight,
+ * consistently-oriented solid with a SMOOTH sloped top — unlike terraceMesh's flat terraces. Used only
+ * for lithophanes, where thickness is a continuous function of brightness and the slicer does the layer
+ * quantization (so the printed gradients read smoothly).
+ *
+ * The cols×rows samples are grid VERTICES (not cells); there are (cols-1)×(rows-1) cells. A cell is
+ * emitted iff all four of its corner points are kept. Each emitted cell contributes:
+ *  - a sloped top: 2 triangles sharing the uniform v00→v11 diagonal (so adjacent cells share the full
+ *    grid-line edge — no T-junctions), wound CCW-from-above (outward +z), same y-flip as terraceMesh
+ *  - a vertical skirt quad on each cell edge whose neighbouring cell is dropped/outside
+ * The flat bottom is then ONE cap at z=0 over the footprint outline (the skirts' bottom edges, chained
+ * into a loop and fanned from the loop's centroid), NOT a per-point grid — that halves the triangles and
+ * stops the slicer from seeing a dense sheet of redundant downward faces (which its support advisor can
+ * misread as "floating regions"). Each lithophane footprint is convex (a full rectangle, or cornerMask's
+ * convex rounded rectangle), so the centroid is strictly interior and never collinear with a boundary
+ * edge — every fan triangle is non-degenerate (one extra interior vertex per loop).
+ * One shared top vertex per grid point, plus one shared bottom vertex per OUTLINE point (lazy dedup
+ * tables) and the centroid, is what keeps it watertight. Manifold: interior top edges cancel between
+ * adjacent cells; each boundary top edge is matched by its skirt's top edge; skirt vertical edges pair
+ * along the boundary; the cap's centre spokes pair between adjacent fan triangles; and every skirt bottom
+ * edge is matched exactly once by the cap. A continuous top has no diagonal-only pinches, so fixPinches
+ * is unnecessary. Thicknesses are > 0 everywhere, so there are no zero-height holes beyond the keep mask.
+ *
+ * @param Z per grid-point thickness in mm, row-major (row 0 = top of the image), length cols*rows
+ * @param keep per grid-point keep flag (length cols*rows); null = full rectangle
+ */
+export function heightmapMesh(
+  Z: Float32Array,
+  cols: number,
+  rows: number,
+  pitch: number,
+  keep?: Uint8Array | null,
+): Mesh {
+  if (cols < 2 || rows < 2) throw new Error('heightmap needs at least a 2×2 grid')
+  const pos = new Grow((n) => new Float32Array(n), 1 << 20)
+  const tri = new Grow((n) => new Uint32Array(n), 1 << 21)
+  const topIdx = new Int32Array(cols * rows).fill(-1)
+  const botIdx = new Int32Array(cols * rows).fill(-1)
+
+  const top = (x: number, y: number) => {
+    const i = y * cols + x
+    if (topIdx[i] < 0) {
+      topIdx[i] = pos.n / 3
+      pos.push3(x * pitch, (rows - 1 - y) * pitch, Z[i])
+    }
+    return topIdx[i]
+  }
+  const bot = (x: number, y: number) => {
+    const i = y * cols + x
+    if (botIdx[i] < 0) {
+      botIdx[i] = pos.n / 3
+      pos.push3(x * pitch, (rows - 1 - y) * pitch, 0)
+    }
+    return botIdx[i]
+  }
+  // A cell is identified by its top-left point (cx, cy) and spans points (cx..cx+1, cy..cy+1).
+  const cellOn = (cx: number, cy: number) => {
+    if (cx < 0 || cy < 0 || cx >= cols - 1 || cy >= rows - 1) return false
+    if (!keep) return true
+    const o = cy * cols + cx
+    return !!(keep[o] && keep[o + 1] && keep[o + cols] && keep[o + cols + 1])
+  }
+  // The bottom cap's outline, built as it goes: each skirt's bottom edge bB→bA must be matched by the
+  // cap's reverse edge bA→bB, so record the directed grid-point edge A→B (keyed start→end). Chaining
+  // these yields the footprint loop(s) to triangulate once the walls are done.
+  const capNext = new Map<number, number>()
+  // skirt quad from a top edge (A→B) down to z=0; outward normal is to the right of A→B seen from above.
+  const skirt = (ax: number, ay: number, bx: number, by: number) => {
+    const tA = top(ax, ay),
+      tB = top(bx, by),
+      bA = bot(ax, ay),
+      bB = bot(bx, by)
+    tri.push3(tA, tB, bB)
+    tri.push3(tA, bB, bA)
+    capNext.set(ay * cols + ax, by * cols + bx)
+  }
+
+  for (let cy = 0; cy < rows - 1; cy++) {
+    for (let cx = 0; cx < cols - 1; cx++) {
+      if (!cellOn(cx, cy)) continue
+      // corners: v00 top-left, v10 top-right, v01 bottom-left, v11 bottom-right (grid indices)
+      const t00 = top(cx, cy),
+        t10 = top(cx + 1, cy),
+        t01 = top(cx, cy + 1),
+        t11 = top(cx + 1, cy + 1)
+      // sloped top (CCW from above), uniform v00→v11 diagonal
+      tri.push3(t00, t11, t10)
+      tri.push3(t00, t01, t11)
+      // skirt walls where the neighbour cell across an edge is absent (A→B = reverse of the surface edge)
+      if (!cellOn(cx, cy - 1)) skirt(cx, cy, cx + 1, cy) // north: v00→v10
+      if (!cellOn(cx, cy + 1)) skirt(cx + 1, cy + 1, cx, cy + 1) // south: v11→v01
+      if (!cellOn(cx - 1, cy)) skirt(cx, cy + 1, cx, cy) // west: v01→v00
+      if (!cellOn(cx + 1, cy)) skirt(cx + 1, cy, cx + 1, cy + 1) // east: v10→v11
+    }
+  }
+
+  // Close the bottom: chain the skirt edges into outline loop(s) and cap each with a fan from its own
+  // centroid. The footprint is convex, so the centroid is strictly interior and never collinear with a
+  // boundary edge — every fan triangle is non-degenerate (a vertex-only triangulation would instead
+  // strand each straight edge's collinear points). Emitting (centre, A, B) per boundary edge A→B keeps
+  // those edges matching the skirts and winds every triangle −z (the one extra vertex per loop is nil).
+  // LOAD-BEARING: the centroid fan is correct ONLY because the footprint is convex (a full rectangle, or
+  // cornerMask's convex monotone-stepped rounded rectangle — the only producers today). A concave
+  // footprint or one with interior holes would put the centroid outside the loop (or in a hole),
+  // yielding a self-intersecting cap that checkManifold() would NOT flag (it only checks edge pairing +
+  // signed volume). The convexity guard below enforces this precondition loudly; introducing a concave
+  // keep mask means replacing this fan with a real polygon triangulation.
+  const capped = new Set<number>()
+  for (const start of capNext.keys()) {
+    if (capped.has(start)) continue
+    const loop: number[] = []
+    for (let p: number | undefined = start; p !== undefined && !capped.has(p); p = capNext.get(p)) {
+      capped.add(p)
+      loop.push(p)
+    }
+    const m = loop.length
+    if (m < 3) continue
+    const gx = loop.map((pt) => pt % cols)
+    const gy = loop.map((pt) => (pt / cols) | 0)
+    // grid-space centroid and loop orientation (2× signed area)
+    let cgx = 0,
+      cgy = 0,
+      area2 = 0
+    for (let k = 0; k < m; k++) {
+      cgx += gx[k]
+      cgy += gy[k]
+      const c = (k + 1) % m
+      area2 += gx[k] * gy[c] - gx[c] * gy[k]
+    }
+    cgx /= m
+    cgy /= m
+    const orient = area2 >= 0 ? 1 : -1
+    // Enforce the precondition the fan depends on: the centroid must lie strictly inside EVERY boundary
+    // edge (i.e. the footprint is star-shaped from its centroid). A concave footprint fails this — its
+    // centroid falls outside the kernel and the fan self-intersects, invalid geometry checkManifold
+    // cannot see. cornerMask's rounded rectangle is star-shaped from its centre (a monotone staircase
+    // has alternating ±turns but the centre still sees every edge), so it passes.
+    for (let k = 0; k < m; k++) {
+      const c = (k + 1) % m
+      const side = (gx[c] - gx[k]) * (cgy - gy[k]) - (gy[c] - gy[k]) * (cgx - gx[k])
+      if (side * orient <= 0)
+        throw new Error(
+          'heightmapMesh: concave footprint — the centroid-fan cap needs a convex (star-shaped) outline',
+        )
+    }
+    const bx = loop.map((pt) => bot(pt % cols, (pt / cols) | 0))
+    const centre = pos.n / 3
+    pos.push3(cgx * pitch, (rows - 1 - cgy) * pitch, 0)
+    for (let k = 0; k < m; k++) tri.push3(centre, bx[k], bx[(k + 1) % m])
   }
 
   return { positions: pos.done(), triangles: tri.done() }

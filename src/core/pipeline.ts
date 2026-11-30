@@ -1,7 +1,25 @@
-import { adjust, quantize, type Gray } from './image'
-import { cornerMask, fixPinches, terraceMesh, type Mesh } from './mesh'
-import { planTones, toneLut, type TonePlan } from './tones'
-import type { Settings } from './types'
+import { LITHO_MAX_SLOPE_DEG } from './defaults'
+import { adjust, quantize, slopeLimit, type Gray } from './image'
+import { cornerMask, fixPinches, heightmapMesh, terraceMesh, type Mesh } from './mesh'
+import {
+  lithophaneRange,
+  lithophaneThickness,
+  planLithophane,
+  planTones,
+  toneLut,
+  type TonePlan,
+} from './tones'
+import type { Filament, LithophaneSettings, Settings } from './types'
+
+/** The synthetic single filament a lithophane prints in (the translucent material). */
+export function lithophaneFilament(l: LithophaneSettings): Filament {
+  return { id: 'lithophane', name: 'Lithophane', color: l.color, td: 0, layers: null }
+}
+
+/** Filaments the export should write: the lithophane's single material, or the relief stack. */
+export function exportFilaments(s: Settings): Filament[] {
+  return s.mode === 'lithophane' ? [lithophaneFilament(s.lithophane)] : s.filaments
+}
 
 export interface Processed {
   plan: TonePlan
@@ -14,8 +32,30 @@ export interface Processed {
 }
 
 export function process(src: Gray, s: Settings, mmPerPx: number): Processed {
-  const plan = planTones(s.filaments, s.print, s.tones)
   const adjusted = adjust(src, s.adjust, mmPerPx)
+  if (s.mode === 'lithophane') {
+    // Soften the sharpest relief walls so Bambu's support advisor doesn't flag near-vertical "sharp
+    // tails" (a false positive — a heightmap on the bed can't actually float). Slope-limiting the grey
+    // is equivalent to limiting the thickness (the grey→thickness map is a monotonic affine), so the cap
+    // angle becomes a grey-step cap via the thickness range and the pitch (mmPerPx). Doing it here means
+    // both the preview (grayRGBA(adjusted)) and the exported mesh (lithophaneThickness → heightmapMesh)
+    // reflect the same surface. The discrete tone LUT/quantize/counts are relief-only, so skip them;
+    // `plan` still carries the level warnings the UI shows.
+    const { minZ, maxZ } = lithophaneRange(s.lithophane, s.print)
+    const range = maxZ - minZ
+    const maxGreyStep =
+      range > 0 ? (Math.tan((LITHO_MAX_SLOPE_DEG * Math.PI) / 180) * mmPerPx * 255) / range : 0
+    // The default pass budget fully reaches the cap for the UI pitch range (0.1–0.2 mm); at much finer
+    // pitches (CLI / imported projects) a full cliff may not reach it within the budget and simply
+    // softens less — a soft fail that never diverges, still well short of the original near-vertical.
+    return {
+      plan: planLithophane(s.lithophane, s.print),
+      adjusted: range > 0 ? slopeLimit(adjusted, maxGreyStep) : adjusted,
+      tones: new Uint8Array(0),
+      counts: [],
+    }
+  }
+  const plan = planTones(s.filaments, s.print, s.tones)
   const tones = quantize(adjusted, toneLut(plan))
   const counts = Array.from({ length: plan.tones.length }, () => 0)
   for (const t of tones) counts[t]++
@@ -66,6 +106,24 @@ export function buildMesh(
   if (keep) for (let i = 0; i < H.length; i++) if (!keep[i]) H[i] = 0
   const pinches = fixPinches(H, cols, rows)
   return { mesh: terraceMesh(H, cols, rows, zs, pitch), pinches }
+}
+
+/**
+ * Lithophane mesh: a SMOOTH heightmap (continuous sloped top) from the adjusted grey, instead of the
+ * terraced relief mesh. Thickness varies continuously per pixel and the slicer quantizes to layers.
+ * `pinches` is always 0 (a continuous top has no diagonal-only pinches); returned for a uniform shape
+ * with buildMesh. The footprint is (cols-1)×(rows-1) cells — see the handler's sizeMm for lithophane.
+ */
+export function buildLithophaneMesh(
+  adjusted: Gray,
+  cols: number,
+  rows: number,
+  s: Settings,
+  pitch: number,
+): { mesh: Mesh; pinches: number } {
+  const Z = lithophaneThickness(adjusted, s.lithophane, s.print)
+  const keep = cornerMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols, rows))
+  return { mesh: heightmapMesh(Z, cols, rows, pitch, keep), pinches: 0 }
 }
 
 /**

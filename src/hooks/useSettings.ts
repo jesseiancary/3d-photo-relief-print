@@ -20,14 +20,16 @@ export function useSettings() {
     writeJSON(SETTINGS_KEY, settings)
   }, [settings])
 
-  const set = <K extends 'print' | 'adjust' | 'tones' | 'crop'>(
+  const set = <K extends 'print' | 'adjust' | 'tones' | 'crop' | 'lithophane'>(
     k: K,
     patch: Partial<Settings[K]>,
   ) => setSettings((s) => ({ ...s, [k]: { ...s[k], ...patch } }))
   const setFilaments = (filaments: Settings['filaments']) =>
     setSettings((s) => ({ ...s, filaments }))
+  // Top-level output mode (relief vs lithophane) — a scalar, so not covered by the slice `set`.
+  const setMode = (mode: Settings['mode']) => setSettings((s) => ({ ...s, mode }))
   // Replace the whole object at once — used to hydrate the working copy from a saved project.
   const replaceSettings = (next: Settings) => setSettings(next)
 
-  return { settings, defs, set, setFilaments, replaceSettings }
+  return { settings, defs, set, setFilaments, setMode, replaceSettings }
 }

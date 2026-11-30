@@ -3,6 +3,8 @@ import { useRef, useState } from 'react'
 import { AppHeader } from '@/components/AppHeader'
 import { Hint } from '@/components/Hint'
 import { Panel } from '@/components/Panel'
+import { Segmented } from '@/components/Segmented'
+import { DEFAULT_LITHOPHANE_TEMPLATE, summarize } from '@/core/template'
 import { baseLayers, layerTop } from '@/core/tones'
 import { AdjustSection, computeAutoLevels } from '@/features/adjust'
 import { useCropEditor } from '@/features/crop'
@@ -34,7 +36,7 @@ import { formatSize, MM_PER_IN } from '@/lib/units'
 export default function App({ projectId }: { projectId?: string }) {
   const { status, say, clear } = useStatus()
   const { units } = usePreferences()
-  const { settings, defs, set, setFilaments, replaceSettings } = useSettings()
+  const { settings, defs, set, setFilaments, setMode, replaceSettings } = useSettings()
   const printer = usePrinter((patch) => set('print', patch), say)
   const project = useProject()
   const imp = useLibraryImport()
@@ -49,6 +51,13 @@ export default function App({ projectId }: { projectId?: string }) {
     selectTemplate,
   } = useTemplate(say)
 
+  // In lithophane mode, export through the built-in lithophane template (100% infill, fine layers)
+  // unless the user has imported their own. A custom template always wins.
+  const effectiveTemplate =
+    settings.mode === 'lithophane' && !isCustom ? DEFAULT_LITHOPHANE_TEMPLATE : template
+  const effectiveSummary =
+    settings.mode === 'lithophane' && !isCustom ? summarize(DEFAULT_LITHOPHANE_TEMPLATE) : tpl
+
   // Hydrating a saved project should keep its stored crop; this flag lets onImageLoad skip the reset
   // once, for the hydration load. Ordering matters: hydratingRef → onImageLoad → engine → hydration.
   const hydratingRef = useRef(false)
@@ -61,7 +70,7 @@ export default function App({ projectId }: { projectId?: string }) {
   }
   const engine = useReliefEngine({
     settings,
-    template,
+    template: effectiveTemplate,
     bedMm: printer.bedMm,
     say,
     clear,
@@ -122,7 +131,10 @@ export default function App({ projectId }: { projectId?: string }) {
   const actualBase = layerTop(nBase, p)
   const plan = preview?.plan
   const widthMm = preview?.widthMm ?? 0
-  const heightMm = p.heightIn * MM_PER_IN
+  // The worker posts a lithophane-corrected footprint (one pitch smaller than the configured size) so the
+  // readout/bed check match the exported mesh; use its height too, not just its width. Relief posts the
+  // configured height, so this is unchanged there.
+  const heightMm = preview?.heightMm ?? p.heightIn * MM_PER_IN
   const bedMm = printer.bedMm
   const tooBig = widthMm > bedMm || heightMm > bedMm
   const warnings = [...(plan?.warnings ?? [])]
@@ -151,6 +163,16 @@ export default function App({ projectId }: { projectId?: string }) {
 
         <main className="grid grid-cols-1 items-start gap-5 side:grid-cols-[minmax(300px,370px)_minmax(0,1fr)]">
           <aside className="grid gap-3" aria-label="Settings">
+            <Segmented
+              label="Output mode"
+              value={settings.mode}
+              options={[
+                { value: 'relief', label: 'Relief' },
+                { value: 'lithophane', label: 'Lithophane' },
+              ]}
+              onChange={setMode}
+            />
+
             <PhotoSection
               isSample={engine.isSample}
               imageName={engine.imageName}
@@ -162,6 +184,7 @@ export default function App({ projectId }: { projectId?: string }) {
             <PrintGeometrySection
               print={p}
               defaults={defs.print}
+              litho={settings.mode === 'lithophane'}
               nBase={nBase}
               actualBase={actualBase}
               heightMm={heightMm}
@@ -182,13 +205,21 @@ export default function App({ projectId }: { projectId?: string }) {
             />
 
             <TonesSection
+              mode={settings.mode}
               tones={settings.tones}
               defaults={defs.tones}
               filamentCount={settings.filaments.length}
               onChange={(patch) => set('tones', patch)}
+              lithophane={settings.lithophane}
+              lithophaneDefaults={defs.lithophane}
+              print={p}
+              onLithophaneChange={(patch) => set('lithophane', patch)}
             />
 
             <FilamentsSection
+              mode={settings.mode}
+              lithophane={settings.lithophane}
+              onLithophaneChange={(patch) => set('lithophane', patch)}
               filaments={settings.filaments}
               bands={plan?.bands ?? null}
               print={p}
@@ -197,9 +228,9 @@ export default function App({ projectId }: { projectId?: string }) {
             />
 
             <SlicerTemplateSection
-              summary={tpl}
+              summary={effectiveSummary}
               isCustom={isCustom}
-              filamentCount={settings.filaments.length}
+              filamentCount={settings.mode === 'lithophane' ? 1 : settings.filaments.length}
               onImport={importTemplate}
               onReset={resetTemplate}
               templates={templates}
@@ -261,7 +292,7 @@ export default function App({ projectId }: { projectId?: string }) {
               </ul>
             )}
 
-            {plan && preview && (
+            {plan && preview && settings.mode !== 'lithophane' && (
               <div className="grid grid-cols-1 gap-3.5 wide:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
                 <Panel title="Tones">
                   <StackDiagram
@@ -287,11 +318,11 @@ export default function App({ projectId }: { projectId?: string }) {
               busy={engine.busy}
               status={status}
               canExport={!!preview}
-              printerName={tpl.printer}
+              printerName={effectiveSummary.printer}
               usingWorker={engine.usingWorker}
               onExport={() => engine.doExport()}
               onPlainExport={() => engine.doExport(true)}
-              onWedge={engine.doWedge}
+              onWedge={settings.mode === 'lithophane' ? undefined : engine.doWedge}
             />
           </section>
         </main>

@@ -1,13 +1,24 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 
-import { defaultSettings } from './defaults'
+import { maxNbrStep } from '@/test/helpers'
+
+import { defaultSettings, LITHO_MAX_SLOPE_DEG } from './defaults'
 import { applyCornerAlpha, gridFor } from './image'
 import { checkManifold } from './mesh'
-import { buildMesh, grayRGBA, heightsFor, process, simulatedRGBA, stepWedge } from './pipeline'
-import { DEFAULT_TEMPLATE } from './template'
+import {
+  buildLithophaneMesh,
+  buildMesh,
+  exportFilaments,
+  grayRGBA,
+  heightsFor,
+  process,
+  simulatedRGBA,
+  stepWedge,
+} from './pipeline'
+import { DEFAULT_LITHOPHANE_TEMPLATE, DEFAULT_TEMPLATE } from './template'
 import { write3mf } from './threemf'
-import { planTones, type TonePlan } from './tones'
+import { lithophaneLevelCount, lithophaneRange, planTones, type TonePlan } from './tones'
 
 describe('end to end', () => {
   it('gradient image → watertight mesh → 3MF with swaps', () => {
@@ -140,6 +151,84 @@ describe('end to end', () => {
     expect(wrapper(180)).toContain('1 0 0 0 1 0 0 0 1 40 50 0')
     // omitted bedMm defaults to a 256 mm bed → center 128 (the prior fixed behavior)
     expect(wrapper()).toContain('1 0 0 0 1 0 0 0 1 78 88 0')
+  })
+
+  it('lithophane: gradient → watertight mesh → single-material Bambu 3MF', () => {
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.print.heightIn = 1
+    // 0.16 differs from the lithophane template's own 0.12, so the layer_height assertion below
+    // genuinely pins the "force our layer height" override rather than matching the template value.
+    s.print.layerMm = 0.16
+    s.lithophane = { color: '#F0F0F0', minMm: 0.2, maxMm: 3.2 }
+    const g = gridFor(200, 150, s.print.heightIn * 25.4, 0.2)
+    const data = new Uint8Array(g.cols * g.rows)
+    for (let y = 0; y < g.rows; y++)
+      for (let x = 0; x < g.cols; x++) data[y * g.cols + x] = Math.round((255 * x) / (g.cols - 1))
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    expect(p.plan.swaps).toEqual([])
+    // the discrete tone LUT/quantize/counts are relief-only; lithophane skips them (smooth-mesh path)
+    expect(p.tones).toHaveLength(0)
+    expect(p.counts).toEqual([])
+    // smooth heightmap mesh (the production lithophane path), not the terraced relief builder
+    const { mesh } = buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    expect(checkManifold(mesh).bad).toBe(0)
+    // sub-layer smoothness: the top carries far more distinct heights than the ~19 discrete tone steps,
+    // i.e. it is NOT snapped to the printable ladder (the slicer quantizes at slice time).
+    const topZ = new Set<number>()
+    for (let i = 2; i < mesh.positions.length; i += 3)
+      if (mesh.positions[i] > 0) topZ.add(Math.round(mesh.positions[i] * 1000))
+    expect(topZ.size).toBeGreaterThan(lithophaneLevelCount(s.lithophane, s.print) * 3)
+
+    const files = unzipSync(
+      write3mf({
+        mesh,
+        title: 'Litho',
+        plan: p.plan,
+        filaments: exportFilaments(s),
+        print: s.print,
+        template: DEFAULT_LITHOPHANE_TEMPLATE,
+        sizeMm: [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx],
+      }),
+    )
+    // the three Bambu loader rules still hold
+    const model = strFromU8(files['3D/3dmodel.model'])
+    expect(model).toContain(`name="Application">${DEFAULT_LITHOPHANE_TEMPLATE.application}<`)
+    expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
+    const cfg = JSON.parse(strFromU8(files['Metadata/project_settings.config']))
+    // single translucent material: slot 0 recolored to the lithophane color, 0.12 mm layers, 100% infill
+    expect(cfg.filament_colour[0]).toBe('#F0F0F0')
+    expect(cfg.layer_height).toBe('0.16') // forced to our print setting, overriding the template's 0.12
+    expect(cfg.sparse_infill_density).toBe('100%') // template ships solid infill for even backlight
+    // no filament changes → no tool-change rows in the custom gcode
+    expect(strFromU8(files['Metadata/custom_gcode_per_layer.xml'])).not.toContain('tool_change')
+  })
+
+  it('slope-limits the lithophane surface, and only the lithophane surface', () => {
+    const s = defaultSettings()
+    s.print.heightIn = 1
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2 }
+    const g = gridFor(120, 90, s.print.heightIn * 25.4, 0.2)
+    // a hard black/white cliff down the middle — the worst case for near-vertical relief walls
+    const data = new Uint8Array(g.cols * g.rows)
+    for (let y = 0; y < g.rows; y++)
+      for (let x = 0; x < g.cols; x++) data[y * g.cols + x] = x < g.cols / 2 ? 0 : 255
+    const src = { w: g.cols, h: g.rows, data }
+
+    // the grey-step cap process() derives from the ~70° angle, the UI pitch, and the thickness range
+    const { minZ, maxZ } = lithophaneRange(s.lithophane, s.print)
+    const cap = (Math.tan((LITHO_MAX_SLOPE_DEG * Math.PI) / 180) * g.mmPerPx * 255) / (maxZ - minZ)
+
+    const litho = process(src, { ...s, mode: 'lithophane' }, g.mmPerPx)
+    const relief = process(src, { ...s, mode: 'relief' }, g.mmPerPx)
+
+    // lithophane: the cliff is spread so no neighbour step exceeds the cap (small rounding slack)
+    expect(maxNbrStep(litho.adjusted)).toBeLessThanOrEqual(Math.ceil(cap) + 1)
+    // relief is NOT slope-limited: its adjusted grey keeps the hard edge, far steeper than the cap
+    expect(maxNbrStep(relief.adjusted)).toBeGreaterThan(cap * 2)
+    // the softened surface is still a watertight solid
+    const { mesh } = buildLithophaneMesh(litho.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    expect(checkManifold(mesh).bad).toBe(0)
   })
 
   it('step wedge is watertight and covers every band layer', () => {
