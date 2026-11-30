@@ -2,7 +2,13 @@ import { Hint } from '@/components/Hint'
 import { Section } from '@/components/Section'
 import { Segmented } from '@/components/Segmented'
 import { Slider } from '@/components/Slider'
-import { LITHO_CEIL_MM, LITHO_FLOOR_MM, MAX_TONES, MIN_TONES } from '@/core/defaults'
+import {
+  BORDER_WIDTH_MM,
+  LITHO_CEIL_MM,
+  LITHO_FLOOR_MM,
+  MAX_TONES,
+  MIN_TONES,
+} from '@/core/defaults'
 import { lithophaneLevelCount } from '@/core/tones'
 import type { AppMode, LithophaneSettings, PrintSettings, ToneSettings } from '@/core/types'
 
@@ -70,9 +76,21 @@ export function TonesSection({
             onLithophaneChange({ maxMm: Math.max(v, lithophane.minMm + print.layerMm) })
           }
         />
+        <Segmented
+          label="Border"
+          value={lithophane.border ? 'on' : 'off'}
+          options={[
+            { value: 'off', label: 'No border' },
+            { value: 'on', label: `${BORDER_WIDTH_MM} mm border` },
+          ]}
+          onChange={(v) => onLithophaneChange({ border: v === 'on' })}
+        />
         <Hint>
           Backlit: the thinnest point reads white, the thickest black. Smooth relief — the slicer
           renders about {levels} tonal steps at {print.layerMm} mm layers.
+          {lithophane.border
+            ? ` A ${BORDER_WIDTH_MM} mm frame (same material, ${lithophane.maxMm.toFixed(2)} mm tall) replaces the outer edge and prints as a separate object.`
+            : ''}
         </Hint>
       </Section>
     )

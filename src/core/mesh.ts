@@ -301,8 +301,9 @@ export function terraceMesh(
  * into a loop and fanned from the loop's centroid), NOT a per-point grid — that halves the triangles and
  * stops the slicer from seeing a dense sheet of redundant downward faces (which its support advisor can
  * misread as "floating regions"). Each lithophane footprint is convex (a full rectangle, or cornerMask's
- * convex rounded rectangle), so the centroid is strictly interior and never collinear with a boundary
- * edge — every fan triangle is non-degenerate (one extra interior vertex per loop).
+ * convex rounded rectangle, or insetRoundedMask's concentric inset of one — also convex), so the centroid
+ * is strictly interior and never collinear with a boundary edge — every fan triangle is non-degenerate
+ * (one extra interior vertex per loop).
  * One shared top vertex per grid point, plus one shared bottom vertex per OUTLINE point (lazy dedup
  * tables) and the centroid, is what keeps it watertight. Manifold: interior top edges cancel between
  * adjacent cells; each boundary top edge is matched by its skirt's top edge; skirt vertical edges pair

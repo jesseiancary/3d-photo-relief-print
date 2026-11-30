@@ -40,7 +40,7 @@ export const defaultSettings = (): Settings => ({
   // near-white backlit) to 3.2 mm (near-black). At the default 0.08 mm layers this spans ~28 tonal
   // steps, but the printed mesh is a smooth heightmap — the slicer does the quantizing. White is the
   // usual translucent material.
-  lithophane: { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2 },
+  lithophane: { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: false },
 })
 
 export const MIN_FILAMENTS = 2
@@ -53,6 +53,10 @@ export const MAX_TONES = 10
 // is slow and too dark. These also bound the Zod contract (see library-types.ts).
 export const LITHO_FLOOR_MM = 0.8
 export const LITHO_CEIL_MM = 4
+
+// Width (mm) of the optional lithophane perimeter frame. Fixed, not user-tunable: it's an inset band
+// that replaces the outer edge of the image and prints as a separate 3MF object at maxMm height.
+export const BORDER_WIDTH_MM = 2
 
 // Lithophane relief walls steeper than this angle (from horizontal) are spread into a ramp so the
 // slicer's support advisor doesn't flag near-vertical "sharp tails" as floating regions. ~70° stays

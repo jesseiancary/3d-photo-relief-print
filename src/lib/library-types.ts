@@ -154,6 +154,9 @@ export const settingsSchema = z.object({
       color: z.string().min(1),
       minMm: z.number().min(LITHO_FLOOR_MM).max(LITHO_CEIL_MM),
       maxMm: z.number().min(LITHO_FLOOR_MM).max(LITHO_CEIL_MM),
+      // Defaulted so a body from a client built before the frame existed backfills here (matches the
+      // read path through mergeSettings), instead of writes hard-failing on the missing field.
+      border: z.boolean().default(false),
     })
     // Reject an inverted/degenerate range at the boundary; a min ≥ max yields a toneless lithophane.
     .refine((l) => l.minMm < l.maxMm, 'min thickness must be less than max thickness'),

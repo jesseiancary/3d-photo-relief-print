@@ -70,6 +70,24 @@ describe('terrace mesh', () => {
     })
   }
 
+  it('rectangular frame (ring with a hole) is watertight with the right volume', () => {
+    // The lithophane border reuses terraceMesh over a footprint with a rectangular hole — unlike
+    // heightmapMesh's convex-only cap, terraceMesh handles the interior hole. r=2 cell ring.
+    const cols = 16,
+      rows = 12,
+      r = 2
+    const H = new Uint8Array(cols * rows)
+    for (let y = 0; y < rows; y++)
+      for (let x = 0; x < cols; x++)
+        if (x < r || x >= cols - r || y < r || y >= rows - r) H[y * cols + x] = 1
+    const zs = [0, 3.2]
+    const m = terraceMesh(H, cols, rows, zs, 0.2)
+    const c = checkManifold(m)
+    expect(c.bad).toBe(0)
+    expect(c.ok).toBe(true)
+    expect(c.volume).toBeCloseTo(expectedVolume(H, zs, 0.2), 4)
+  })
+
   it('throws when given more than 255 heights', () => {
     expect(() =>
       terraceMesh(
