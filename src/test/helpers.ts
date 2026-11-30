@@ -41,6 +41,40 @@ export function expectedVolume(H: Uint8Array, zs: number[], pitch: number): numb
   return v
 }
 
+/**
+ * Analytic volume of a smooth heightmap solid built by `heightmapMesh` (samples = grid points, uniform
+ * v00→v11 diagonal): per emitted cell = pitch²/6·(2·z00 + z10 + z01 + 2·z11). A cell is emitted iff all
+ * four corner points are kept. This tracks the mesher's diagonal choice — update both together.
+ */
+export function heightmapVolume(
+  Z: Float32Array,
+  cols: number,
+  rows: number,
+  pitch: number,
+  keep?: Uint8Array | null,
+): number {
+  let v = 0
+  for (let cy = 0; cy < rows - 1; cy++)
+    for (let cx = 0; cx < cols - 1; cx++) {
+      const o = cy * cols + cx
+      if (keep && !(keep[o] && keep[o + 1] && keep[o + cols] && keep[o + cols + 1])) continue
+      v += ((pitch * pitch) / 6) * (2 * Z[o] + Z[o + 1] + Z[o + cols] + 2 * Z[o + cols + 1])
+    }
+  return v
+}
+
+/** Largest absolute 4-connected neighbour difference in a grey grid (steepest orthogonal step). */
+export function maxNbrStep(g: Gray): number {
+  let m = 0
+  for (let y = 0; y < g.h; y++)
+    for (let x = 0; x < g.w; x++) {
+      const v = g.data[y * g.w + x]
+      if (x < g.w - 1) m = Math.max(m, Math.abs(v - g.data[y * g.w + x + 1]))
+      if (y < g.h - 1) m = Math.max(m, Math.abs(v - g.data[(y + 1) * g.w + x]))
+    }
+  return m
+}
+
 /** Reference O(n·r²) median filter with clamped edges — the oracle for `median`. */
 export function bruteMedian(g: Gray, r: number): Uint8Array {
   const out = new Uint8Array(g.w * g.h)

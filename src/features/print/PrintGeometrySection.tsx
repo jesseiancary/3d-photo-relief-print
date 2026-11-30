@@ -9,6 +9,8 @@ import { formatSize, MM_PER_IN, sizeDigits, toMm, unitLabel } from '@/lib/units'
 interface Props {
   print: PrintSettings
   defaults: PrintSettings
+  /** lithophane mode: the opaque base doesn't apply (the floor is the min thickness instead) */
+  litho?: boolean
   nBase: number
   actualBase: number
   heightMm: number
@@ -24,6 +26,7 @@ interface Props {
 export function PrintGeometrySection({
   print: p,
   defaults,
+  litho = false,
   nBase,
   actualBase,
   heightMm,
@@ -78,21 +81,23 @@ export function PrintGeometrySection({
             v && v > 0 && onChange({ heightIn: Math.min(12, toMm(v, units) / MM_PER_IN) })
           }
         />
-        <NumberField
-          id="base-mm"
-          label="Base (first filament)"
-          unit="mm"
-          value={p.baseMm}
-          min={p.firstLayerMm}
-          max={3}
-          step={p.layerMm}
-          note={
-            <span className="num">
-              {nBase} layers → {actualBase.toFixed(2)} mm
-            </span>
-          }
-          onChange={(v) => v && onChange({ baseMm: Math.max(p.firstLayerMm, v) })}
-        />
+        {!litho && (
+          <NumberField
+            id="base-mm"
+            label="Base (first filament)"
+            unit="mm"
+            value={p.baseMm}
+            min={p.firstLayerMm}
+            max={3}
+            step={p.layerMm}
+            note={
+              <span className="num">
+                {nBase} layers → {actualBase.toFixed(2)} mm
+              </span>
+            }
+            onChange={(v) => v && onChange({ baseMm: Math.max(p.firstLayerMm, v) })}
+          />
+        )}
       </div>
       <Slider
         id="corner-radius"

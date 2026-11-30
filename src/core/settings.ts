@@ -8,11 +8,13 @@ import type { Filament, Settings } from './types'
  */
 export function mergeSettings(defaultSettings: Settings, settings: Partial<Settings>): Settings {
   return {
+    mode: settings.mode ?? defaultSettings.mode,
     print: { ...defaultSettings.print, ...settings.print },
     adjust: { ...defaultSettings.adjust, ...settings.adjust },
     tones: { ...defaultSettings.tones, ...settings.tones },
     crop: { ...defaultSettings.crop, ...settings.crop },
     filaments: settings.filaments?.length ? settings.filaments : defaultSettings.filaments,
+    lithophane: { ...defaultSettings.lithophane, ...settings.lithophane },
   }
 }
 

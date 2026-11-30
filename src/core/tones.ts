@@ -8,7 +8,8 @@
  * blended in linear light. So a filament reaches full coverage at ≈ TD/10 mm. It is an approximation —
  * the step wedge exists to check it against real prints.
  */
-import type { Filament, PrintSettings, RGB, ToneSettings } from './types'
+import type { Gray } from './image'
+import type { Filament, LithophaneSettings, PrintSettings, RGB, ToneSettings } from './types'
 
 export interface Band {
   filament: number
@@ -40,7 +41,8 @@ export interface TonePlan {
   bands: Band[]
   /** every printable top height, bottom to top */
   candidates: Level[]
-  /** the heights actually used, sorted dark → light (by L*) */
+  /** the heights actually used. Relief: sorted dark → light (by L*). Lithophane: z-ascending, which
+   *  is light → dark (thin reads white, thick reads black). Consumers are order-agnostic or swap-driven. */
   tones: Level[]
   maxZ: number
   swaps: Swap[]
@@ -181,6 +183,108 @@ export function planTones(filaments: Filament[], p: PrintSettings, t: ToneSettin
       )
 
   return { bands, candidates, tones, maxZ, swaps, warnings }
+}
+
+/** The terraced mesh (and the Uint8 tone index) allow at most this many distinct heights. */
+const LITHO_MAX_LEVELS = 255
+
+/**
+ * The layer-index range a lithophane occupies: the first layer whose top is at/above minMm through the
+ * last layer at/below maxMm. Single source of truth for how many tonal levels a lithophane produces —
+ * shared by `planLithophane` and the UI level-count readout so they never diverge.
+ */
+export function lithophaneLayers(
+  l: LithophaneSettings,
+  p: PrintSettings,
+): { kMin: number; kMax: number } {
+  const minZ = Math.max(layerTop(1, p), l.minMm) // the first layer is the thinnest printable point
+  const maxZ = Math.max(minZ, l.maxMm)
+  // layer indices whose tops bracket [minZ, maxZ]: ceil for the floor, floor for the ceiling.
+  const kMin = Math.max(1, Math.ceil((minZ - p.firstLayerMm) / p.layerMm - 1e-9) + 1)
+  const kMax = Math.max(kMin, Math.floor((maxZ - p.firstLayerMm) / p.layerMm + 1e-9) + 1)
+  return { kMin, kMax }
+}
+
+/** Number of tonal levels a lithophane prints (capped at the mesh's height limit). */
+export function lithophaneLevelCount(l: LithophaneSettings, p: PrintSettings): number {
+  const { kMin, kMax } = lithophaneLayers(l, p)
+  return Math.min(LITHO_MAX_LEVELS, kMax - kMin + 1)
+}
+
+/**
+ * Lithophane tone plan: a single translucent material, no filament bands or swaps. This builds the
+ * z-ladder (thinnest → thickest) and the inverted brightness ramp that drive the level-count readout
+ * and the "capped layers" warnings; the printed geometry is the smooth heightmap (see
+ * `lithophaneThickness`/`buildLithophaneMesh`), not this discrete ladder. Transmission is inverted vs.
+ * a relief: the THINNEST level reads as white (most light through), the THICKEST as black.
+ *
+ * Each level sits on a real layer top (`layerTop(k)` = firstLayerMm + (k−1)·layerMm); the ladder runs from the
+ * first layer at/above minMm to the last layer at/below maxMm.
+ */
+export function planLithophane(l: LithophaneSettings, p: PrintSettings): TonePlan {
+  const warnings: string[] = []
+  const { kMin, kMax } = lithophaneLayers(l, p)
+  // The shipped UI can't reach the mesh height limit (layerMm ≥ 0.04, max 6 mm ≈ 150 levels), but a
+  // direct/CLI call with a tiny layer height could — cap (with a warning) so it fails soft instead of
+  // wrapping the Uint8 tone index.
+  const rawN = kMax - kMin + 1
+  const n = Math.min(LITHO_MAX_LEVELS, rawN)
+  if (n < rawN)
+    warnings.push(
+      `This thickness range needs ${rawN} layers; capped at ${n}. Use a larger layer height.`,
+    )
+  const tones: Level[] = []
+  for (let i = 0; i < n; i++) {
+    const layer = kMin + i
+    // frac: 0 at the thinnest level, 1 at the thickest. Thin → white, thick → black.
+    const frac = n === 1 ? 0 : i / (n - 1)
+    const g = Math.round(255 * (1 - frac))
+    tones.push({ layer, z: layerTop(layer, p), rgb: [g / 255, g / 255, g / 255], L: lstarGray(g) })
+  }
+  if (n < 2)
+    warnings.push(
+      'Raise the max thickness above the min (by at least one layer) to get a range of tones.',
+    )
+  // bands/swaps stay empty: lithophane is single-material, so there are no filament changes.
+  return {
+    bands: [],
+    candidates: tones,
+    tones,
+    maxZ: tones[tones.length - 1].z,
+    swaps: [],
+    warnings,
+  }
+}
+
+/**
+ * The lithophane's thickness span (mm): minZ clamped to the thinnest printable point (the first layer),
+ * maxZ at/above it. Single source of truth for the brightness→thickness map, shared by
+ * `lithophaneThickness` and the slope-limit cap derivation in pipeline.process.
+ */
+export function lithophaneRange(
+  l: LithophaneSettings,
+  p: PrintSettings,
+): { minZ: number; maxZ: number } {
+  const minZ = Math.max(layerTop(1, p), l.minMm)
+  return { minZ, maxZ: Math.max(minZ, l.maxMm) }
+}
+
+/**
+ * Continuous per-pixel lithophane thickness (mm) for the SMOOTH heightmap mesh. Linear
+ * brightness→thickness, deliberately NOT snapped to layer tops (sub-layer detail is the point; the slicer
+ * quantizes). `thickness = minZ + (1 - v/255)·(maxZ - minZ)`. Gray is already post-levels/gamma from
+ * `adjust` (and, for the printed mesh, slope-limited in pipeline.process).
+ */
+export function lithophaneThickness(
+  adjusted: Gray,
+  l: LithophaneSettings,
+  p: PrintSettings,
+): Float32Array {
+  const { minZ, maxZ } = lithophaneRange(l, p)
+  const range = maxZ - minZ
+  const Z = new Float32Array(adjusted.data.length)
+  for (let i = 0; i < Z.length; i++) Z[i] = minZ + (1 - adjusted.data[i] / 255) * range
+  return Z
 }
 
 /** gray (0..255, after adjustments) → index into plan.tones */

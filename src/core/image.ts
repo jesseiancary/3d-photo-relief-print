@@ -95,6 +95,78 @@ function boxBlur(src: Gray, r: number): Float32Array {
   return out
 }
 
+/**
+ * Clamp the maximum slope of a heightmap-like grey grid: no two 4-connected neighbours may differ by
+ * more than `maxStep` grey levels. Steep cliffs are spread into centred ramps; anywhere already under
+ * the cap is left unchanged (selective). Jacobi iteration — a POCS projection onto the convex
+ * max-gradient set, so it converges — on a Float32 scratch, rounded back to 8-bit at the end. Each pass
+ * clamps every pixel into the band its neighbours allow (`[max(nbr−maxStep), min(nbr+maxStep)]`), or the
+ * midpoint when that band is empty (a pixel between a high and low neighbour = a cliff). Borders are
+ * constrained only by their in-bounds neighbours. `maxStep <= 0` or `>= 255` is a no-op (copy).
+ * Used for lithophanes to soften near-vertical relief walls (see pipeline.process); never for relief.
+ *
+ * Jacobi propagates the ramp ~1 pixel per pass and its residual decays slowly, so a wide cliff (small
+ * `maxStep` on a fine grid) needs many passes to fully reach the cap. The default 64 converges for the
+ * lithophane UI pitch range (0.1–0.2 mm); a smaller budget (or a much finer grid) just softens less —
+ * a soft fail, never a divergence.
+ */
+export function slopeLimit(src: Gray, maxStep: number, maxPasses = 64): Gray {
+  const { w, h, data } = src
+  if (!(maxStep > 0) || maxStep >= 255) return { w, h, data: data.slice() }
+  let cur = Float32Array.from(data)
+  let nxt = new Float32Array(w * h)
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let moved = 0
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        // The band is [maxNbr − maxStep, minNbr + maxStep]; track neighbour min/max inline (no per-pixel
+        // closure — this is the hot path, w·h·passes iterations).
+        let lo = -Infinity,
+          hi = Infinity
+        let v: number
+        if (x > 0) {
+          v = cur[i - 1]
+          if (v - maxStep > lo) lo = v - maxStep
+          if (v + maxStep < hi) hi = v + maxStep
+        }
+        if (x < w - 1) {
+          v = cur[i + 1]
+          if (v - maxStep > lo) lo = v - maxStep
+          if (v + maxStep < hi) hi = v + maxStep
+        }
+        if (y > 0) {
+          v = cur[i - w]
+          if (v - maxStep > lo) lo = v - maxStep
+          if (v + maxStep < hi) hi = v + maxStep
+        }
+        if (y < h - 1) {
+          v = cur[i + w]
+          if (v - maxStep > lo) lo = v - maxStep
+          if (v + maxStep < hi) hi = v + maxStep
+        }
+        let t = cur[i]
+        if (lo > hi) t = (lo + hi) / 2
+        else if (t < lo) t = lo
+        else if (t > hi) t = hi
+        nxt[i] = t
+        const d = Math.abs(t - cur[i])
+        if (d > moved) moved = d
+      }
+    }
+    const tmp = cur
+    cur = nxt
+    nxt = tmp
+    if (moved <= 1e-3) break
+  }
+  const out = new Uint8Array(w * h)
+  for (let i = 0; i < out.length; i++) {
+    const v = Math.round(cur[i])
+    out[i] = v < 0 ? 0 : v > 255 ? 255 : v
+  }
+  return { w, h, data: out }
+}
+
 /** blur → levels → sharpen, sized for a grid where one pixel is `mmPerPx` millimetres */
 export function adjust(src: Gray, a: AdjustSettings, mmPerPx: number): Gray {
   let g = median(src, Math.round(a.blurMm / mmPerPx))
