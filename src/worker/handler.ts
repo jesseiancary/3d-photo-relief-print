@@ -6,6 +6,7 @@ import {
   buildMesh,
   exportFilaments,
   grayRGBA,
+  lithophanePitch,
   process,
   simulatedRGBA,
   stepWedge,
@@ -93,16 +94,19 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
       }
       const s = req.settings
       const heightMm = s.print.heightIn * 25.4
+      const litho = s.mode === 'lithophane'
+      // Lithophanes mesh at a nozzle-derived pitch (far coarser than the relief Model-Detail grid); the
+      // preview and export both build at this pitch so the preview matches the exported model.
+      const pitch = litho ? lithophanePitch(s.print) : s.print.pitchMm
 
       if (req.kind === 'preview') {
         if (!source) return
         const rect = cropRect(source, s.crop)
-        const full = gridFor(rect.sw, rect.sh, heightMm, s.print.pitchMm)
-        const g = gridFor(rect.sw, rect.sh, heightMm, s.print.pitchMm, PREVIEW_ROWS)
+        const full = gridFor(rect.sw, rect.sh, heightMm, pitch)
+        const g = gridFor(rect.sw, rect.sh, heightMm, pitch, PREVIEW_ROWS)
         const src = grayAt(g.cols, g.rows, rect)
         const p = process(src, s, g.mmPerPx)
         const hist = histogram(src)
-        const litho = s.mode === 'lithophane'
         const adj = grayRGBA(p.adjusted)
         // Lithophane prints a smooth heightmap, so its backlit look is just the (continuous) adjusted
         // grey — reuse `adj` (a clone, since applyCornerAlpha mutates it) instead of re-rasterizing or
@@ -138,14 +142,13 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
       if (req.kind === 'export') {
         if (!source) throw new Error('Upload a photo first')
         const rect = cropRect(source, s.crop)
-        const g = gridFor(rect.sw, rect.sh, heightMm, s.print.pitchMm)
+        const g = gridFor(rect.sw, rect.sh, heightMm, pitch)
         post({ kind: 'progress', reqId, stage: 'Processing image', frac: 0.05 })
         const p = process(grayAt(g.cols, g.rows, rect), s, g.mmPerPx)
         post({ kind: 'progress', reqId, stage: 'Building mesh', frac: 0.25 })
         // Lithophane: smooth heightmap mesh (continuous top). Its samples are grid vertices, so the
         // footprint is one pitch smaller than the terraced relief mesh — pass that true size for
         // centering. Relief keeps the terraced builder and [widthMm, heightMm] unchanged.
-        const litho = s.mode === 'lithophane'
         const { mesh, pinches } = litho
           ? buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
           : buildMesh(p.tones, g.cols, g.rows, p.plan, g.mmPerPx, s.print.cornerRadius)

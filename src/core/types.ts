@@ -15,8 +15,10 @@ export interface PrintSettings {
   baseMm: number
   layerMm: number
   firstLayerMm: number
-  /** mesh grid spacing in mm (size of one "pixel" in the model) */
+  /** mesh grid spacing in mm (size of one "pixel" in the model); relief meshes at this pitch */
   pitchMm: number
+  /** nozzle diameter in mm — lithophanes mesh at a pitch derived from this (see lithophanePitch) */
+  nozzleMm: number
   /** corner rounding radius, as a percent (0–10) of the longer footprint dimension */
   cornerRadius: number
 }

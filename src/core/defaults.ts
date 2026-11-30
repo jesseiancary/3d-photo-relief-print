@@ -29,6 +29,7 @@ export const defaultSettings = (): Settings => ({
     layerMm: 0.08,
     firstLayerMm: 0.16,
     pitchMm: 0.1,
+    nozzleMm: DEFAULT_NOZZLE_MM,
     cornerRadius: 0,
   },
   adjust: { blurMm: 0.3, blackPoint: 10, whitePoint: 245, gamma: 1, sharpen: 0.5 },
@@ -61,6 +62,18 @@ export const LITHO_CEIL_MM = 4
 // for the heuristic. Tune here and re-slice in Bambu to confirm. Applied lithophane-only in
 // pipeline.process.
 export const LITHO_MAX_SLOPE_DEG = 70
+
+// Default nozzle diameter (mm) — the migration backfill for settings/printers saved before the field
+// existed, and the manual-mode default. The common 0.4 mm nozzle.
+export const DEFAULT_NOZZLE_MM = 0.4
+
+// Selectable nozzle diameters (mm) for the lithophane Nozzle control.
+export const NOZZLE_OPTIONS = [0.2, 0.4, 0.6] as const
+
+// Lithophane mesh pitch as a fraction of the nozzle diameter. 0.5 = two mesh samples per extrusion
+// line — captures all XY detail the nozzle can print while meshing far coarser than the relief grid
+// (fewer triangles). Raise toward 1.0 for even fewer triangles at some loss of edge smoothness.
+export const LITHO_PITCH_PER_NOZZLE = 0.5
 
 // Fallback bed size (mm) when no printer profile is selected. A single value = a square bed; it drives
 // the oversize warning and the 3MF plate centering (bed center = DEFAULT_BED_MM / 2). A selected

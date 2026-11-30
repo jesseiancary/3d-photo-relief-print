@@ -63,7 +63,7 @@ describe('filamentProfileToDTO', () => {
 })
 
 describe('printerProfileToDTO', () => {
-  it('maps the geometry fields and the id', () => {
+  it('maps the geometry fields and the id, mapping an explicit nozzle through', () => {
     const dto = printerProfileToDTO({
       _id: 'p1',
       name: 'P1S',
@@ -71,6 +71,7 @@ describe('printerProfileToDTO', () => {
       layerMm: 0.08,
       firstLayerMm: 0.16,
       pitchMm: 0.1,
+      nozzleMm: 0.6,
       cornerRadius: 2,
     })
     expect(dto).toEqual({
@@ -80,8 +81,22 @@ describe('printerProfileToDTO', () => {
       layerMm: 0.08,
       firstLayerMm: 0.16,
       pitchMm: 0.1,
+      nozzleMm: 0.6,
       cornerRadius: 2,
     })
+  })
+
+  it('backfills the default nozzle for an old doc saved before the field existed', () => {
+    const dto = printerProfileToDTO({
+      _id: 'p2',
+      name: 'legacy',
+      bedMm: 256,
+      layerMm: 0.08,
+      firstLayerMm: 0.16,
+      pitchMm: 0.1,
+      cornerRadius: 0,
+    })
+    expect(dto.nozzleMm).toBe(0.4)
   })
 })
 

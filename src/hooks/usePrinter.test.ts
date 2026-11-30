@@ -23,6 +23,7 @@ const mini = {
   layerMm: 0.1,
   firstLayerMm: 0.2,
   pitchMm: 0.15,
+  nozzleMm: 0.6,
   cornerRadius: 2,
 }
 
@@ -59,6 +60,7 @@ describe('usePrinter', () => {
       layerMm: 0.1,
       firstLayerMm: 0.2,
       pitchMm: 0.15,
+      nozzleMm: 0.6,
       cornerRadius: 2,
     })
     expect(result.current.bedMm).toBe(180)

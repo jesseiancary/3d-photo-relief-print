@@ -3,6 +3,7 @@
 // (id strip/re-mint, tolerant merge) lives in @/core/settings; this module is just the doc↔DTO layer
 // on top of it, reusing the core template summary too.
 
+import { DEFAULT_NOZZLE_MM } from '@/core/defaults'
 import { cleanFilament, settingsToWire, type StoredFilamentLike } from '@/core/settings'
 import { summarize, type SlicerTemplate } from '@/core/template'
 import {
@@ -55,6 +56,7 @@ interface PrinterProfileDocLike {
   layerMm: number
   firstLayerMm: number
   pitchMm: number
+  nozzleMm?: number // added later — old docs lack it
   cornerRadius: number
 }
 
@@ -66,6 +68,7 @@ export function printerProfileToDTO(doc: PrinterProfileDocLike): PrinterProfileD
     layerMm: doc.layerMm,
     firstLayerMm: doc.firstLayerMm,
     pitchMm: doc.pitchMm,
+    nozzleMm: doc.nozzleMm ?? DEFAULT_NOZZLE_MM,
     cornerRadius: doc.cornerRadius,
   }
 }

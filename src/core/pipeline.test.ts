@@ -12,6 +12,7 @@ import {
   exportFilaments,
   grayRGBA,
   heightsFor,
+  lithophanePitch,
   process,
   simulatedRGBA,
   stepWedge,
@@ -202,6 +203,15 @@ describe('end to end', () => {
     expect(cfg.sparse_infill_density).toBe('100%') // template ships solid infill for even backlight
     // no filament changes → no tool-change rows in the custom gcode
     expect(strFromU8(files['Metadata/custom_gcode_per_layer.xml'])).not.toContain('tool_change')
+  })
+
+  it('lithophanePitch meshes at half the nozzle diameter (not the relief Model-Detail grid)', () => {
+    const print = defaultSettings().print
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4 })).toBeCloseTo(0.2, 6)
+    expect(lithophanePitch({ ...print, nozzleMm: 0.6 })).toBeCloseTo(0.3, 6)
+    // independent of the relief pitch (Model Detail doesn't drive lithophanes): a non-default pitchMm
+    // still yields the nozzle-derived 0.2, not the relief grid
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4, pitchMm: 0.15 })).toBeCloseTo(0.2, 6)
   })
 
   it('slope-limits the lithophane surface, and only the lithophane surface', () => {

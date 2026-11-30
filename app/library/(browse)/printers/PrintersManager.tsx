@@ -5,7 +5,7 @@ import { useId, useState } from 'react'
 import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
 import { NumberField } from '@/components/NumberField'
-import { DEFAULT_BED_MM } from '@/core/defaults'
+import { DEFAULT_BED_MM, DEFAULT_NOZZLE_MM } from '@/core/defaults'
 import type { PrinterProfileDTO } from '@/lib/library-types'
 import { libraryApi, type PrinterInput } from '@/lib/store'
 
@@ -19,6 +19,7 @@ const BLANK: PrinterInput = {
   layerMm: 0.08,
   firstLayerMm: 0.16,
   pitchMm: 0.1,
+  nozzleMm: DEFAULT_NOZZLE_MM,
   cornerRadius: 0,
 }
 
@@ -28,6 +29,7 @@ const NUM: { key: keyof Omit<PrinterInput, 'name'>; label: string; step: number;
     { key: 'layerMm', label: 'Layer height', step: 0.01, unit: 'mm' },
     { key: 'firstLayerMm', label: 'First layer', step: 0.01, unit: 'mm' },
     { key: 'pitchMm', label: 'Pixel pitch', step: 0.01, unit: 'mm' },
+    { key: 'nozzleMm', label: 'Nozzle', step: 0.1, unit: 'mm' },
     { key: 'cornerRadius', label: 'Corner radius', step: 1, unit: '%' },
   ]
 
