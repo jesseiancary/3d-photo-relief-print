@@ -1,4 +1,4 @@
-import { LITHO_MAX_SLOPE_DEG, LITHO_PITCH_PER_NOZZLE } from './defaults'
+import { BORDER_WIDTH_MM, LITHO_MAX_SLOPE_DEG, LITHO_PITCH_PER_NOZZLE } from './defaults'
 import { adjust, quantize, slopeLimit, type Gray } from './image'
 import { cornerMask, fixPinches, heightmapMesh, terraceMesh, type Mesh } from './mesh'
 import {
@@ -132,8 +132,88 @@ export function buildLithophaneMesh(
   pitch: number,
 ): { mesh: Mesh; pinches: number } {
   const Z = lithophaneThickness(adjusted, s.lithophane, s.print)
-  const keep = cornerMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols, rows))
+  const r = borderRingCells(cols, rows, pitch, s)
+  // Border on: clip the litho to the inset rounded region so it abuts the frame instead of overlapping
+  // it, using the SAME corner-radius basis as buildBorderMesh — the (cols-1)×(rows-1) cell footprint —
+  // so the litho's inset edge and the frame's inner wall describe one curve. Border off: the standard
+  // rounded footprint on the point grid (the established basis, unchanged).
+  const keep =
+    r > 0
+      ? insetRoundedMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols - 1, rows - 1), r)
+      : cornerMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols, rows))
   return { mesh: heightmapMesh(Z, cols, rows, pitch, keep), pinches: 0 }
+}
+
+/**
+ * Keep mask for the region inset by `r` cells from a rounded-rect footprint of size w×h whose outer
+ * corner radius is `radiusCells`: a concentric rounded rectangle (radius radiusCells − r, offset by r
+ * on every side), as a full w×h mask. Used for the lithophane surface (point grid, size cols×rows) and,
+ * as the hole, by the frame (cell grid, (cols-1)×(rows-1)); callers pass the SAME radiusCells so the two
+ * describe one curve. Along straight edges they tile exactly; along the arcs they can differ by ≤1 cell
+ * (point-vs-cell discretization), leaving at most isolated sub-nozzle pinholes a perimeter bridges — no
+ * continuous seam. cornerMask clamps its radius to min(iw,ih)/2, so the inset region is never empty
+ * (worst case an inscribed ellipse). At radius 0 cornerMask is null → a plain rectangle (original).
+ */
+export function insetRoundedMask(w: number, h: number, radiusCells: number, r: number): Uint8Array {
+  const iw = w - 2 * r,
+    ih = h - 2 * r
+  const mask = new Uint8Array(w * h)
+  if (iw <= 0 || ih <= 0) return mask
+  const inner = cornerMask(iw, ih, Math.max(0, radiusCells - r))
+  for (let y = 0; y < ih; y++)
+    for (let x = 0; x < iw; x++) if (!inner || inner[y * iw + x]) mask[(y + r) * w + (x + r)] = 1
+  return mask
+}
+
+/**
+ * Ring width in grid cells for the lithophane frame, or 0 when no (valid) frame applies: the border is
+ * off, or the footprint is too small to hold a BORDER_WIDTH_MM ring plus a non-empty interior. Derived
+ * from `pitch` (mm per cell) so it tracks the same mesh resolution as the lithophane surface. The guard
+ * is on the rectangular interior; the rounded interior stays non-empty regardless of corner radius
+ * because cornerMask clamps its radius to min(iw,ih)/2 (see insetRoundedMask), so the frame is always a
+ * true ring and the litho surface is never clipped away — even past the UI's 0–10% radius range.
+ */
+export function borderRingCells(cols: number, rows: number, pitch: number, s: Settings): number {
+  if (!s.lithophane.border) return 0
+  const r = Math.max(1, Math.round(BORDER_WIDTH_MM / pitch))
+  // The litho footprint is (cols-1)×(rows-1) cells; the interior is cells [r, cols-2-r] × [r, rows-2-r].
+  // It must be non-empty (r ≤ cols-2-r), i.e. cols-1 ≥ 2r+1 and rows-1 ≥ 2r+1.
+  if (cols - 1 < 2 * r + 1 || rows - 1 < 2 * r + 1) return 0
+  return r
+}
+
+/**
+ * The perimeter frame as its own solid: a flat-top ring of uniform width BORDER_WIDTH_MM and height
+ * maxMm. When the print has a corner radius, the ring is a rounded-rectangle band — BOTH its outer and
+ * inner corners follow the radius (concentric arcs), so the width stays uniform around the curve rather
+ * than getting cropped; radius 0 → a plain rectangular frame. Returns null when no frame applies (see
+ * borderRingCells). Built with terraceMesh — which, unlike heightmapMesh's convex-only cap, makes
+ * watertight solids over footprints with a hole (and the grid-based bottom cap handles the rounded,
+ * non-convex outline). Uses (cols-1)×(rows-1) cells and the same `pitch` and corner-radius basis as the
+ * litho clip, so the frame's outer box matches the footprint and its inner edge is the curve the litho
+ * is clipped to — abutting exactly on straight edges (see insetRoundedMask for the ≤1-cell arc detail).
+ * zs=[0, maxMm].
+ */
+export function buildBorderMesh(
+  cols: number,
+  rows: number,
+  s: Settings,
+  pitch: number,
+): Mesh | null {
+  const r = borderRingCells(cols, rows, pitch, s)
+  if (r === 0) return null
+  const cc = cols - 1,
+    rr = rows - 1
+  const radiusCells = (s.print.cornerRadius / 100) * Math.max(cc, rr)
+  // Frame = inside the rounded footprint, minus the inset rounded hole the litho fills → a uniform-width
+  // rounded band. cornerMask is null at radius 0 (plain rectangle); the hole is always a real mask.
+  const outer = cornerMask(cc, rr, radiusCells)
+  const hole = insetRoundedMask(cc, rr, radiusCells, r)
+  const H = new Uint8Array(cc * rr)
+  for (let i = 0; i < H.length; i++) if ((!outer || outer[i]) && !hole[i]) H[i] = 1
+  // A stepped rounded corner can leave a diagonal-only pinch, same as the relief path — clear it.
+  fixPinches(H, cc, rr)
+  return terraceMesh(H, cc, rr, [0, s.lithophane.maxMm], pitch)
 }
 
 /**

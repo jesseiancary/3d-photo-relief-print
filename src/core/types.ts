@@ -55,6 +55,8 @@ export interface LithophaneSettings {
   minMm: number
   /** thickest point (darkest pixel), mm */
   maxMm: number
+  /** add a solid frame around the perimeter, BORDER_WIDTH_MM wide, maxMm tall (a separate 3MF object) */
+  border: boolean
 }
 
 /** Crop rectangle in normalized fractions of the source image (0..1); full frame = {0,0,1,1}. */

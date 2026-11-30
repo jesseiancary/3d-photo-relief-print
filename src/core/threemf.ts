@@ -68,6 +68,10 @@ const MODEL_NS =
   'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" ' +
   'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"'
 
+// Production-extension UUID from a small integer. The ids are sequential and scheme-chosen so a
+// single-object export reproduces Bambu's original 0001…0005 bytes exactly (see wrapperModel).
+const uuid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+
 // --- shared mesh chunking (millions of triangles never become one giant string) ---
 function* verticesAndTriangles(mesh: Mesh, openTag: string, closeTag: string): Generator<string> {
   yield openTag
@@ -90,66 +94,121 @@ function* verticesAndTriangles(mesh: Mesh, openTag: string, closeTag: string): G
   yield closeTag
 }
 
-/** object_1.model: the Bambu-namespaced mesh object referenced by the project's wrapper */
-const objectChunks = (mesh: Mesh) =>
-  verticesAndTriangles(
-    mesh,
-    `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${MODEL_NS}>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n  <object id="1" p:UUID="00000000-0000-0000-0000-000000000001" type="model">\n   <mesh>\n    <vertices>\n`,
-    '    </triangles>\n   </mesh>\n  </object>\n </resources>\n</model>\n',
-  )
+// --- multi-object writers ---------------------------------------------------------------------
+// The lithophane frame ("border") ships as a SECOND object on the plate, so the geometry file, the
+// wrapper, and model_settings all fan out over a mesh/name list. ID scheme (N = object count, i = 1..N):
+//   geometry objects      id i,    p:UUID i            (scoped to object_1.model)
+//   wrapper objects       id N+i,  p:UUID N+2i-1       (reference geometry object i)
+//   wrapper components    p:UUID N+2i
+//   build element         p:UUID 3N+1
+//   build items           p:UUID 3N+1+i
+// Every p:UUID must be unique within the package (Production Extension); these ranges are disjoint
+// (geometry 1..N, then N+1..3N for the wrapper, then 3N+1..4N+1 for build). For N=1 this reproduces
+// Bambu's original 0001…0005 bytes exactly, so a border-off export stays byte-identical to before.
 
-/** plain core-spec 3dmodel.model: inline mesh + build item, no slicer metadata */
-const plainChunks = (mesh: Mesh, title: string) =>
-  verticesAndTriangles(
-    mesh,
-    `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n <metadata name="Title">${esc(title)}</metadata>\n <metadata name="Application">Photo Relief</metadata>\n <resources>\n  <object id="1" name="${esc(title)}" type="model">\n   <mesh>\n    <vertices>\n`,
-    '    </triangles>\n   </mesh>\n  </object>\n </resources>\n <build>\n  <item objectid="1"/>\n </build>\n</model>\n',
-  )
+/** object_1.model: all meshes as separate Bambu-namespaced objects, referenced by the wrapper. */
+function* objectsModel(meshes: Mesh[]): Generator<string> {
+  yield `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" ${MODEL_NS}>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n`
+  for (let i = 0; i < meshes.length; i++) {
+    yield* verticesAndTriangles(
+      meshes[i],
+      `  <object id="${i + 1}" p:UUID="${uuid(i + 1)}" type="model">\n   <mesh>\n    <vertices>\n`,
+      '    </triangles>\n   </mesh>\n  </object>\n',
+    )
+  }
+  yield ' </resources>\n</model>\n'
+}
 
-function wrapperModel(title: string, application: string, transform: string): string {
+/** plain core-spec 3dmodel.model: inline meshes + one build item each, no slicer metadata. */
+function* plainChunks(meshes: Mesh[], names: string[]): Generator<string> {
+  yield `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n <metadata name="Title">${esc(names[0])}</metadata>\n <metadata name="Application">Photo Relief</metadata>\n <resources>\n`
+  for (let i = 0; i < meshes.length; i++) {
+    yield* verticesAndTriangles(
+      meshes[i],
+      `  <object id="${i + 1}" name="${esc(names[i])}" type="model">\n   <mesh>\n    <vertices>\n`,
+      '    </triangles>\n   </mesh>\n  </object>\n',
+    )
+  }
+  const items = meshes.map((_, i) => `  <item objectid="${i + 1}"/>`).join('\n')
+  yield ` </resources>\n <build>\n${items}\n </build>\n</model>\n`
+}
+
+function wrapperModel(
+  count: number,
+  title: string,
+  application: string,
+  transform: string,
+): string {
+  const objects = Array.from({ length: count }, (_, k) => {
+    const i = k + 1
+    return `  <object id="${count + i}" p:UUID="${uuid(count + 2 * i - 1)}" type="model">
+   <components>
+    <component p:path="/3D/Objects/object_1.model" objectid="${i}" p:UUID="${uuid(count + 2 * i)}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+   </components>
+  </object>`
+  }).join('\n')
+  const items = Array.from({ length: count }, (_, k) => {
+    const i = k + 1
+    return `  <item objectid="${count + i}" p:UUID="${uuid(3 * count + 1 + i)}" transform="${transform}" printable="1"/>`
+  }).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" ${MODEL_NS}>
  <metadata name="Application">${esc(application)}</metadata>
  <metadata name="BambuStudio:3mfVersion">1</metadata>
  <metadata name="Title">${esc(title)}</metadata>
  <resources>
-  <object id="2" p:UUID="00000000-0000-0000-0000-000000000002" type="model">
-   <components>
-    <component p:path="/3D/Objects/object_1.model" objectid="1" p:UUID="00000000-0000-0000-0000-000000000003" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
-   </components>
-  </object>
+${objects}
  </resources>
- <build p:UUID="00000000-0000-0000-0000-000000000004">
-  <item objectid="2" p:UUID="00000000-0000-0000-0000-000000000005" transform="${transform}" printable="1"/>
+ <build p:UUID="${uuid(3 * count + 1)}">
+${items}
  </build>
 </model>
 `
 }
 
-function modelSettings(title: string, transform: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<config>
-  <object id="2">
-    <metadata key="name" value="${esc(title)}"/>
+function modelSettings(names: string[], transform: string): string {
+  const n = names.length
+  const objects = names
+    .map((name, k) => {
+      const id = n + k + 1
+      return `  <object id="${id}">
+    <metadata key="name" value="${esc(name)}"/>
     <metadata key="extruder" value="1"/>
     <part id="1" subtype="normal_part">
-      <metadata key="name" value="${esc(title)}"/>
+      <metadata key="name" value="${esc(name)}"/>
       <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
       <metadata key="extruder" value="1"/>
     </part>
-  </object>
+  </object>`
+    })
+    .join('\n')
+  const instances = names
+    .map((_, k) => {
+      const id = n + k + 1
+      return `    <model_instance>
+      <metadata key="object_id" value="${id}"/>
+      <metadata key="instance_id" value="${k}"/>
+      <metadata key="identify_id" value="${100 + k}"/>
+    </model_instance>`
+    })
+    .join('\n')
+  const assemble = names
+    .map((_, k) => {
+      const id = n + k + 1
+      return `   <assemble_item object_id="${id}" instance_id="${k}" transform="${transform}" offset="0 0 0" />`
+    })
+    .join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<config>
+${objects}
   <plate>
     <metadata key="plater_id" value="1"/>
     <metadata key="plater_name" value=""/>
     <metadata key="locked" value="false"/>
-    <model_instance>
-      <metadata key="object_id" value="2"/>
-      <metadata key="instance_id" value="0"/>
-      <metadata key="identify_id" value="100"/>
-    </model_instance>
+${instances}
   </plate>
   <assemble>
-   <assemble_item object_id="2" instance_id="0" transform="${transform}" offset="0 0 0" />
+${assemble}
   </assemble>
 </config>
 `
@@ -208,6 +267,8 @@ export interface ThreeMfInput {
   bedMm?: number
   /** when set, write a slicer project reusing this template; otherwise write plain geometry */
   template?: SlicerTemplate | null
+  /** optional lithophane frame, written as a SECOND object sharing the main mesh's transform/material */
+  border?: Mesh | null
 }
 
 function collect(build: (zip: Zip) => void): Uint8Array {
@@ -232,7 +293,10 @@ function collect(build: (zip: Zip) => void): Uint8Array {
 
 export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): Uint8Array {
   const enc = new TextEncoder()
-  const total = inp.mesh.positions.length / 3 + inp.mesh.triangles.length / 3
+  // The frame (if any) is a second object: same material, same transform, named off the title.
+  const meshes = [inp.mesh, ...(inp.border ? [inp.border] : [])]
+  const names = [inp.title, ...(inp.border ? [`${inp.title} (border)`] : [])]
+  const total = meshes.reduce((a, m) => a + m.positions.length / 3 + m.triangles.length / 3, 0)
 
   return collect((zip) => {
     const addSmall = (name: string, text: string) => {
@@ -256,7 +320,7 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
     addSmall('_rels/.rels', RELS)
 
     if (!inp.template) {
-      stream('3D/3dmodel.model', plainChunks(inp.mesh, inp.title))
+      stream('3D/3dmodel.model', plainChunks(meshes, names))
       addSmall(
         'swap-instructions.txt',
         swapInstructions(inp.title, inp.plan, inp.filaments, inp.print, inp.sizeMm),
@@ -264,19 +328,24 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
       return
     }
 
-    // Center the model on a square bed (the slicer lets you move it after).
+    // Center the model on a square bed (the slicer lets you move it after). The frame shares this
+    // transform: it's authored in the same world coordinates as the main mesh, so one transform
+    // centers both and the two objects stay registered.
     const bedCenter = (inp.bedMm ?? DEFAULT_BED_MM) / 2
     const tx = bedCenter - inp.sizeMm[0] / 2,
       ty = bedCenter - inp.sizeMm[1] / 2
     const transform = `1 0 0 0 1 0 0 0 1 ${num(tx)} ${num(ty)} 0`
-    addSmall('3D/3dmodel.model', wrapperModel(inp.title, inp.template.application, transform))
+    addSmall(
+      '3D/3dmodel.model',
+      wrapperModel(meshes.length, inp.title, inp.template.application, transform),
+    )
     addSmall('3D/_rels/3dmodel.model.rels', MODEL_RELS)
-    stream('3D/Objects/object_1.model', objectChunks(inp.mesh))
+    stream('3D/Objects/object_1.model', objectsModel(meshes))
     addSmall(
       'Metadata/project_settings.config',
       projectConfigFor(inp.template, inp.filaments, inp.print).text,
     )
-    addSmall('Metadata/model_settings.config', modelSettings(inp.title, transform))
+    addSmall('Metadata/model_settings.config', modelSettings(names, transform))
     addSmall('Metadata/slice_info.config', sliceInfo(inp.filaments))
     addSmall('Metadata/custom_gcode_per_layer.xml', bambuSwaps(inp.plan, inp.filaments))
     addSmall(

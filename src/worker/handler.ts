@@ -1,11 +1,15 @@
 /** Runs in the Web Worker (or on the main thread as a fallback when workers are unavailable). */
+import { BORDER_WIDTH_MM } from '../core/defaults'
 import { applyCornerAlpha, gridFor, histogram, rgbaToGray, type Gray } from '../core/image'
 import { cornerMask } from '../core/mesh'
 import {
+  borderRingCells,
+  buildBorderMesh,
   buildLithophaneMesh,
   buildMesh,
   exportFilaments,
   grayRGBA,
+  insetRoundedMask,
   lithophanePitch,
   process,
   simulatedRGBA,
@@ -112,12 +116,36 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         // grey — reuse `adj` (a clone, since applyCornerAlpha mutates it) instead of re-rasterizing or
         // rendering the discrete tone palette, so the preview matches the print.
         const sim = litho ? adj.slice() : simulatedRGBA(p.tones, p.plan)
-        const keep = cornerMask(
-          g.cols,
-          g.rows,
-          (s.print.cornerRadius / 100) * Math.max(g.cols, g.rows),
-        )
+        // Decide the border on the FULL-res grid (same call the export makes, since `full` uses the
+        // export pitch), so the preview shows/hides the frame exactly as the exported model does near
+        // the minimum-size threshold — not on the coarser PREVIEW_ROWS grid.
+        const border = litho && borderRingCells(full.cols, full.rows, full.mmPerPx, s) > 0
+        // A bordered litho's outer silhouette is the frame's outer edge, which rounds on the
+        // (cols-1)×(rows-1) cell footprint; match that basis so the previewed corner matches the export.
+        const radiusBasis = border ? Math.max(g.cols - 1, g.rows - 1) : Math.max(g.cols, g.rows)
+        const keep = cornerMask(g.cols, g.rows, (s.print.cornerRadius / 100) * radiusBasis)
         applyCornerAlpha(sim, keep)
+        // With a border on, the outer ring prints as a solid maxMm frame (backlit → darkest) and the
+        // litho surface is clipped out of it. Paint that band black so the preview matches the export.
+        // The ring WIDTH is in preview cells (a physical 2 mm); guard the coarse grid holding it.
+        const ring = border ? Math.max(1, Math.round(BORDER_WIDTH_MM / g.mmPerPx)) : 0
+        if (ring > 0 && g.cols - 1 >= 2 * ring + 1 && g.rows - 1 >= 2 * ring + 1) {
+          // The frame is the footprint minus the inset rounded region the litho fills (same shape and
+          // corner-radius basis as the exported frame). Paint it black (maxMm → darkest backlit); leave
+          // the rounded-off corners and the litho interior untouched.
+          const hole = insetRoundedMask(
+            g.cols,
+            g.rows,
+            (s.print.cornerRadius / 100) * Math.max(g.cols - 1, g.rows - 1),
+            ring,
+          )
+          for (let i = 0; i < g.cols * g.rows; i++) {
+            if (hole[i] || (keep && !keep[i])) continue
+            const j = i * 4
+            sim[j] = sim[j + 1] = sim[j + 2] = 0
+            sim[j + 3] = 255
+          }
+        }
         // Lithophane's heightmap samples are grid vertices, so its footprint is one pitch smaller than
         // the cell-based relief grid — report that so the preview size matches the exported model.
         post(
@@ -152,6 +180,8 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         const { mesh, pinches } = litho
           ? buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
           : buildMesh(p.tones, g.cols, g.rows, p.plan, g.mmPerPx, s.print.cornerRadius)
+        // Lithophane border: a separate maxMm-tall frame object sharing the main mesh's transform.
+        const border = litho ? buildBorderMesh(g.cols, g.rows, s, g.mmPerPx) : null
         const sizeMm: [number, number] = litho
           ? [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx]
           : [g.widthMm, g.heightMm]
@@ -165,6 +195,7 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
             template: req.template,
             sizeMm,
             bedMm: req.bedMm,
+            border,
           },
           (f) => post({ kind: 'progress', reqId, stage: 'Writing 3MF', frac: 0.4 + 0.6 * f }),
         )
@@ -173,7 +204,7 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
             kind: 'exported',
             reqId,
             bytes,
-            triangles: mesh.triangles.length / 3,
+            triangles: (mesh.triangles.length + (border?.triangles.length ?? 0)) / 3,
             pinches,
             sizeMm,
             plan: p.plan,
