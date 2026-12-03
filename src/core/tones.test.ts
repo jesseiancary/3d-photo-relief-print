@@ -87,7 +87,7 @@ describe('tone plan', () => {
 describe('lithophane plan', () => {
   // a clean divisible config: 0.2 mm first layer, 0.12 mm layers, 0.2–3.2 mm range → exactly 26 levels
   const p = { ...s.print, layerMm: 0.12, firstLayerMm: 0.2 }
-  const litho = { color: '#FFFFFF', minMm: 0.2, maxMm: 3.2, border: false }
+  const litho = { color: '#FFFFFF', minMm: 0.2, maxMm: 3.2, border: 0 }
 
   it('builds one level per layer from min to max thickness', () => {
     const plan = planLithophane(litho, p)

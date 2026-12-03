@@ -185,6 +185,9 @@ export default function App({ projectId }: { projectId?: string }) {
               print={p}
               defaults={defs.print}
               litho={settings.mode === 'lithophane'}
+              lithophane={settings.lithophane}
+              lithophaneDefaults={defs.lithophane}
+              onLithophaneChange={(patch) => set('lithophane', patch)}
               nBase={nBase}
               actualBase={actualBase}
               heightMm={heightMm}

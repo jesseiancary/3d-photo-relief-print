@@ -164,7 +164,7 @@ describe('end to end', () => {
     // 0.16 differs from the lithophane template's own 0.12, so the layer_height assertion below
     // genuinely pins the "force our layer height" override rather than matching the template value.
     s.print.layerMm = 0.16
-    s.lithophane = { color: '#F0F0F0', minMm: 0.2, maxMm: 3.2, border: false }
+    s.lithophane = { color: '#F0F0F0', minMm: 0.2, maxMm: 3.2, border: 0 }
     const g = gridFor(200, 150, s.print.heightIn * 25.4, 0.2)
     const data = new Uint8Array(g.cols * g.rows)
     for (let y = 0; y < g.rows; y++)
@@ -212,7 +212,7 @@ describe('end to end', () => {
     const s = defaultSettings()
     s.mode = 'lithophane'
     s.print.heightIn = 1
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: true }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2 }
     const g = gridFor(200, 150, s.print.heightIn * 25.4, 0.2)
     const data = new Uint8Array(g.cols * g.rows)
     for (let y = 0; y < g.rows; y++)
@@ -300,7 +300,7 @@ describe('end to end', () => {
   it('lithophane border follows the corner radius when one is set', () => {
     const base = defaultSettings()
     base.mode = 'lithophane'
-    base.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: true }
+    base.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2 }
     const g = gridFor(200, 150, 25.4, 0.2)
     const square = buildBorderMesh(
       g.cols,
@@ -352,7 +352,7 @@ describe('end to end', () => {
     // cornerRadius is contractually 0–10; push far past it so cornerMask's radius clamp is what keeps
     // the rounded interior non-empty (not the rectangular size guard) — the frame must stay a true ring.
     s.print = { ...s.print, cornerRadius: 100 }
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: true }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2 }
     const g = gridFor(200, 150, 25.4, 0.2)
     const border = buildBorderMesh(g.cols, g.rows, s, g.mmPerPx)!
     expect(border).not.toBeNull()
@@ -373,7 +373,7 @@ describe('end to end', () => {
   it('lithophane border: off → no frame, and single-object output is byte-identical', () => {
     const s = defaultSettings()
     s.mode = 'lithophane'
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: false }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0 }
     const g = gridFor(200, 150, 25.4, 0.2)
     expect(borderRingCells(g.cols, g.rows, g.mmPerPx, s)).toBe(0)
     expect(buildBorderMesh(g.cols, g.rows, s, g.mmPerPx)).toBeNull()
@@ -420,7 +420,7 @@ describe('end to end', () => {
   it('slope-limits the lithophane surface, and only the lithophane surface', () => {
     const s = defaultSettings()
     s.print.heightIn = 1
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: false }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0 }
     const g = gridFor(120, 90, s.print.heightIn * 25.4, 0.2)
     // a hard black/white cliff down the middle — the worst case for near-vertical relief walls
     const data = new Uint8Array(g.cols * g.rows)

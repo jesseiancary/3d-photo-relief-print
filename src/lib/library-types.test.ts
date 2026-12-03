@@ -136,11 +136,11 @@ describe('settingsSchema', () => {
     expect(parsed.print.nozzleMm).toBe(0.4)
   })
 
-  it('backfills a missing lithophane.border (pre-field client bodies default to false)', () => {
+  it('backfills a missing lithophane.border (partial bodies default to 0)', () => {
     const s = defaultSettings()
     const { border: _drop, ...lithoNoBorder } = s.lithophane
     const parsed = settingsSchema.parse({ ...s, lithophane: lithoNoBorder })
-    expect(parsed.lithophane.border).toBe(false)
+    expect(parsed.lithophane.border).toBe(0)
   })
 })
 

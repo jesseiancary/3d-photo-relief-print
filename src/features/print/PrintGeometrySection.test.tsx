@@ -8,6 +8,7 @@ import { PrintGeometrySection } from './PrintGeometrySection'
 
 function renderSection(litho: boolean, nozzleMm?: number) {
   const onChange = vi.fn()
+  const onLithophaneChange = vi.fn()
   const s = defaultSettings()
   if (nozzleMm !== undefined) s.print = { ...s.print, nozzleMm }
   render(
@@ -15,6 +16,9 @@ function renderSection(litho: boolean, nozzleMm?: number) {
       print={s.print}
       defaults={s.print}
       litho={litho}
+      lithophane={s.lithophane}
+      lithophaneDefaults={s.lithophane}
+      onLithophaneChange={onLithophaneChange}
       nBase={5}
       actualBase={0.5}
       heightMm={200}
@@ -26,7 +30,7 @@ function renderSection(litho: boolean, nozzleMm?: number) {
       onChange={onChange}
     />,
   )
-  return { onChange }
+  return { onChange, onLithophaneChange }
 }
 
 describe('PrintGeometrySection', () => {
@@ -48,5 +52,17 @@ describe('PrintGeometrySection', () => {
     const select = screen.getByLabelText('Nozzle') as HTMLSelectElement
     expect(select.value).toBe('0.5') // the control shows the actual state, not the first option
     expect(screen.getByRole('option', { name: /0\.5 mm/ })).toBeInTheDocument()
+  })
+
+  it('lithophane mode shows the Border width slider and reports mm changes', () => {
+    const { onLithophaneChange } = renderSection(true)
+    // the slider's accessible name also carries the live value (<output>), so match by prefix
+    fireEvent.change(screen.getByRole('slider', { name: /Border/ }), { target: { value: '3' } })
+    expect(onLithophaneChange).toHaveBeenCalledWith({ border: 3 })
+  })
+
+  it('relief mode has no Border control (it is lithophane-only)', () => {
+    renderSection(false)
+    expect(screen.queryByRole('slider', { name: /Border/ })).not.toBeInTheDocument()
   })
 })

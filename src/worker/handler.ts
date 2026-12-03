@@ -1,5 +1,4 @@
 /** Runs in the Web Worker (or on the main thread as a fallback when workers are unavailable). */
-import { BORDER_WIDTH_MM } from '../core/defaults'
 import { applyCornerAlpha, gridFor, histogram, rgbaToGray, type Gray } from '../core/image'
 import { cornerMask } from '../core/mesh'
 import {
@@ -127,8 +126,8 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         applyCornerAlpha(sim, keep)
         // With a border on, the outer ring prints as a solid maxMm frame (backlit → darkest) and the
         // litho surface is clipped out of it. Paint that band black so the preview matches the export.
-        // The ring WIDTH is in preview cells (a physical 2 mm); guard the coarse grid holding it.
-        const ring = border ? Math.max(1, Math.round(BORDER_WIDTH_MM / g.mmPerPx)) : 0
+        // The ring WIDTH is in preview cells (the physical border-width mm); guard the coarse grid holding it.
+        const ring = border ? Math.max(1, Math.round(s.lithophane.border / g.mmPerPx)) : 0
         if (ring > 0 && g.cols - 1 >= 2 * ring + 1 && g.rows - 1 >= 2 * ring + 1) {
           // The frame is the footprint minus the inset rounded region the litho fills (same shape and
           // corner-radius basis as the exported frame). Paint it black (maxMm → darkest backlit); leave
