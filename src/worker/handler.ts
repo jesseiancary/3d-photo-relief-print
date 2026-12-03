@@ -179,8 +179,18 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         const { mesh, pinches } = litho
           ? buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
           : buildMesh(p.tones, g.cols, g.rows, p.plan, g.mmPerPx, s.print.cornerRadius)
-        // Lithophane border: a separate maxMm-tall frame object sharing the main mesh's transform.
+        // Lithophane border: a separate maxMm-tall frame mesh authored in the main mesh's world
+        // coordinates. The litho (0) + frame (1) are GROUPED into one assembled slicer object (two
+        // parts sharing a build item) so they stay registered and move as a unit, rather than two
+        // independent objects on the plate. No frame → a single object (the default layout).
         const border = litho ? buildBorderMesh(g.cols, g.rows, s, g.mmPerPx) : null
+        const extras = border ? [{ mesh: border, name: `${req.title} (border)` }] : []
+        const groups = border ? [[0, 1]] : undefined
+        // When grouped, the assembled object and its two parts are named off the project title
+        // ("Title (assembly)" → "Title (lithophane)", "Title (border)"); the title itself still drives
+        // the file/Title metadata.
+        const mainName = border ? `${req.title} (lithophane)` : undefined
+        const groupNames = border ? [`${req.title} (assembly)`] : undefined
         const sizeMm: [number, number] = litho
           ? [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx]
           : [g.widthMm, g.heightMm]
@@ -194,7 +204,10 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
             template: req.template,
             sizeMm,
             bedMm: req.bedMm,
-            border,
+            extras,
+            groups,
+            mainName,
+            groupNames,
           },
           (f) => post({ kind: 'progress', reqId, stage: 'Writing 3MF', frac: 0.4 + 0.6 * f }),
         )
@@ -203,7 +216,8 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
             kind: 'exported',
             reqId,
             bytes,
-            triangles: (mesh.triangles.length + (border?.triangles.length ?? 0)) / 3,
+            triangles:
+              (mesh.triangles.length + extras.reduce((n, e) => n + e.mesh.triangles.length, 0)) / 3,
             pinches,
             sizeMm,
             plan: p.plan,
