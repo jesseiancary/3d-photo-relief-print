@@ -72,6 +72,9 @@ const MODEL_NS =
 // single-object export reproduces Bambu's original 0001…0005 bytes exactly (see wrapperModel).
 const uuid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
 
+// The identity 3×4 affine, as Bambu serializes it (row-major 3×4, translation last).
+const IDENTITY = '1 0 0 0 1 0 0 0 1 0 0 0'
+
 // --- shared mesh chunking (millions of triangles never become one giant string) ---
 function* verticesAndTriangles(mesh: Mesh, openTag: string, closeTag: string): Generator<string> {
   yield openTag
@@ -95,16 +98,15 @@ function* verticesAndTriangles(mesh: Mesh, openTag: string, closeTag: string): G
 }
 
 // --- multi-object writers ---------------------------------------------------------------------
-// The lithophane frame ("border") ships as a SECOND object on the plate, so the geometry file, the
-// wrapper, and model_settings all fan out over a mesh/name list. ID scheme (N = object count, i = 1..N):
-//   geometry objects      id i,    p:UUID i            (scoped to object_1.model)
-//   wrapper objects       id N+i,  p:UUID N+2i-1       (reference geometry object i)
-//   wrapper components    p:UUID N+2i
-//   build element         p:UUID 3N+1
-//   build items           p:UUID 3N+1+i
-// Every p:UUID must be unique within the package (Production Extension); these ranges are disjoint
-// (geometry 1..N, then N+1..3N for the wrapper, then 3N+1..4N+1 for build). For N=1 this reproduces
-// Bambu's original 0001…0005 bytes exactly, so a border-off export stays byte-identical to before.
+// Meshes (main + extras) are written as N geometry objects (object_1.model), then grouped into G slicer
+// objects via `groups` (default: G=N, each mesh alone). ID scheme (N meshes, G groups, g = 0..G-1):
+//   geometry objects      id 1..N,   p:UUID 1..N        (scoped to object_1.model)
+//   wrapper objects       id N+1+g,  one per group (its meshes become components)
+//   p:UUIDs               allocated sequentially from N+1: per group the object then one per component,
+//                         then the build element, then one per build item
+// Every p:UUID must be unique within the package (Production Extension). For the default one-mesh-per-
+// group case this reproduces Bambu's original 0001…0005 bytes for N=1, so a plain single-object export
+// stays byte-identical. A group of >1 mesh = one object with those meshes as parts (one build item).
 
 /** object_1.model: all meshes as separate Bambu-namespaced objects, referenced by the wrapper. */
 function* objectsModel(meshes: Mesh[]): Generator<string> {
@@ -120,8 +122,8 @@ function* objectsModel(meshes: Mesh[]): Generator<string> {
 }
 
 /** plain core-spec 3dmodel.model: inline meshes + one build item each, no slicer metadata. */
-function* plainChunks(meshes: Mesh[], names: string[]): Generator<string> {
-  yield `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n <metadata name="Title">${esc(names[0])}</metadata>\n <metadata name="Application">Photo Relief</metadata>\n <resources>\n`
+function* plainChunks(meshes: Mesh[], names: string[], title: string): Generator<string> {
+  yield `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n <metadata name="Title">${esc(title)}</metadata>\n <metadata name="Application">Photo Relief</metadata>\n <resources>\n`
   for (let i = 0; i < meshes.length; i++) {
     yield* verticesAndTriangles(
       meshes[i],
@@ -133,24 +135,45 @@ function* plainChunks(meshes: Mesh[], names: string[]): Generator<string> {
   yield ` </resources>\n <build>\n${items}\n </build>\n</model>\n`
 }
 
+// The wrapper (3dmodel.model): one object per group, per the ID/UUID scheme documented at the top of
+// this section. The `u` counter is the single source of the allocation order (object → components →
+// build → items); keep that order to preserve the byte-identical default case.
 function wrapperModel(
-  count: number,
+  n: number,
+  groups: number[][],
   title: string,
   application: string,
   transform: string,
 ): string {
-  const objects = Array.from({ length: count }, (_, k) => {
-    const i = k + 1
-    return `  <object id="${count + i}" p:UUID="${uuid(count + 2 * i - 1)}" type="model">
+  let u = n + 1 // UUID counter (geometry objects consumed 1..n)
+  const objects = groups
+    .map((group, g) => {
+      const objUuid = u++
+      // Bambu writes the placement transform on the COMPONENTS of a multi-part (assembled) object and
+      // leaves its build item identity; a single-part object carries the placement on its build item
+      // instead (reproducing Bambu's original one-object bytes). The net plate position — component ∘
+      // item — is identical either way.
+      const compTx = group.length > 1 ? transform : IDENTITY
+      const comps = group
+        .map((meshIdx) => {
+          const cUuid = u++
+          return `    <component p:path="/3D/Objects/object_1.model" objectid="${meshIdx + 1}" p:UUID="${uuid(cUuid)}" transform="${compTx}"/>`
+        })
+        .join('\n')
+      return `  <object id="${n + 1 + g}" p:UUID="${uuid(objUuid)}" type="model">
    <components>
-    <component p:path="/3D/Objects/object_1.model" objectid="${i}" p:UUID="${uuid(count + 2 * i)}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+${comps}
    </components>
   </object>`
-  }).join('\n')
-  const items = Array.from({ length: count }, (_, k) => {
-    const i = k + 1
-    return `  <item objectid="${count + i}" p:UUID="${uuid(3 * count + 1 + i)}" transform="${transform}" printable="1"/>`
-  }).join('\n')
+    })
+    .join('\n')
+  const buildUuid = u++
+  const items = groups
+    .map(
+      (group, g) =>
+        `  <item objectid="${n + 1 + g}" p:UUID="${uuid(u++)}" transform="${group.length > 1 ? IDENTITY : transform}" printable="1"/>`,
+    )
+    .join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" ${MODEL_NS}>
  <metadata name="Application">${esc(application)}</metadata>
@@ -159,43 +182,66 @@ function wrapperModel(
  <resources>
 ${objects}
  </resources>
- <build p:UUID="${uuid(3 * count + 1)}">
+ <build p:UUID="${uuid(buildUuid)}">
 ${items}
  </build>
 </model>
 `
 }
 
-function modelSettings(names: string[], transform: string): string {
+function modelSettings(
+  names: string[],
+  groups: number[][],
+  groupNames: string[] | undefined,
+  transform: string,
+): string {
   const n = names.length
-  const objects = names
-    .map((name, k) => {
-      const id = n + k + 1
-      return `  <object id="${id}">
-    <metadata key="name" value="${esc(name)}"/>
-    <metadata key="extruder" value="1"/>
-    <part id="1" subtype="normal_part">
-      <metadata key="name" value="${esc(name)}"/>
+  const objects = groups
+    .map((group, g) => {
+      const parts = group
+        .map(
+          (meshIdx, pi) => `    <part id="${pi + 1}" subtype="normal_part">
+      <metadata key="name" value="${esc(names[meshIdx])}"/>
       <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
       <metadata key="extruder" value="1"/>
-    </part>
+    </part>`,
+        )
+        .join('\n')
+      return `  <object id="${n + 1 + g}">
+    <metadata key="name" value="${esc(groupNames?.[g] ?? names[group[0]])}"/>
+    <metadata key="extruder" value="1"/>
+${parts}
   </object>`
     })
     .join('\n')
-  const instances = names
-    .map((_, k) => {
-      const id = n + k + 1
-      return `    <model_instance>
-      <metadata key="object_id" value="${id}"/>
-      <metadata key="instance_id" value="${k}"/>
-      <metadata key="identify_id" value="${100 + k}"/>
-    </model_instance>`
-    })
+  const instances = groups
+    .map(
+      (_, g) => `    <model_instance>
+      <metadata key="object_id" value="${n + 1 + g}"/>
+      <metadata key="instance_id" value="${g}"/>
+      <metadata key="identify_id" value="${100 + g}"/>
+    </model_instance>`,
+    )
     .join('\n')
-  const assemble = names
-    .map((_, k) => {
-      const id = n + k + 1
-      return `   <assemble_item object_id="${id}" instance_id="${k}" transform="${transform}" offset="0 0 0" />`
+  const assemble = groups
+    .map((group, g) => {
+      const id = n + 1 + g
+      // Single-part object: the placement rides the object-level item (Bambu's one-object layout).
+      if (group.length < 2)
+        return `   <assemble_item object_id="${id}" instance_id="${g}" transform="${transform}" offset="0 0 0" />`
+      // Multi-part (assembled) object: Bambu writes an identity transform on the object-level item and the
+      // placement on each per-volume item instead. `volume_id` is a 0-based ORDINAL into the object's parts
+      // (volume 0 = the first <part>), NOT the 1-based `<part id>` — the two numberings differing is Bambu's
+      // own convention, confirmed in a real multi-part "Save Project" export (parts id="1"/"2" alongside
+      // volume_id="0"/"1"). Net assembly-view position is the same as the one-part form.
+      const instance = `   <assemble_item object_id="${id}" instance_id="${g}" transform="${IDENTITY}" offset="0 0 0" />`
+      const vols = group
+        .map(
+          (_, vi) =>
+            `   <assemble_item object_id="${id}" volume_id="${vi}" transform="${transform}" />`,
+        )
+        .join('\n')
+      return `${instance}\n${vols}`
     })
     .join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -267,8 +313,24 @@ export interface ThreeMfInput {
   bedMm?: number
   /** when set, write a slicer project reusing this template; otherwise write plain geometry */
   template?: SlicerTemplate | null
-  /** optional lithophane frame, written as a SECOND object sharing the main mesh's transform/material */
-  border?: Mesh | null
+  /**
+   * extra named objects written alongside the main mesh (e.g. the lithophane frame). Each is authored in
+   * the main mesh's world coordinates, so they all share the one centering transform and stay registered.
+   * Omitted/empty ⇒ a single object (byte-identical to before).
+   */
+  extras?: { mesh: Mesh; name: string }[]
+  /**
+   * How to group the objects (main + extras, indexed 0..N-1) into slicer OBJECTS. Each inner array is one
+   * object; a group of >1 index becomes a single object with those meshes as PARTS (components sharing one
+   * build item) — the slicer treats them as a unit (e.g. a lithophane and its frame assembled together).
+   * Omitted ⇒ every mesh is its own object (byte-identical to before). Only the slicer-project (template)
+   * path honors grouping; plain geometry always writes separate objects.
+   */
+  groups?: number[][]
+  /** object/part name for the main mesh; defaults to `title`. (The file Title metadata always uses `title`.) */
+  mainName?: string
+  /** object-level name per group (model_settings), e.g. "assembly_1"; defaults to the first part's name. */
+  groupNames?: string[]
 }
 
 function collect(build: (zip: Zip) => void): Uint8Array {
@@ -293,9 +355,10 @@ function collect(build: (zip: Zip) => void): Uint8Array {
 
 export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): Uint8Array {
   const enc = new TextEncoder()
-  // The frame (if any) is a second object: same material, same transform, named off the title.
-  const meshes = [inp.mesh, ...(inp.border ? [inp.border] : [])]
-  const names = [inp.title, ...(inp.border ? [`${inp.title} (border)`] : [])]
+  // Extra objects (e.g. the frame) share the main mesh's material and centering transform; they're
+  // authored in the same world coordinates, so one transform keeps every object registered.
+  const meshes = [inp.mesh, ...(inp.extras?.map((e) => e.mesh) ?? [])]
+  const names = [inp.mainName ?? inp.title, ...(inp.extras?.map((e) => e.name) ?? [])]
   const total = meshes.reduce((a, m) => a + m.positions.length / 3 + m.triangles.length / 3, 0)
 
   return collect((zip) => {
@@ -320,7 +383,7 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
     addSmall('_rels/.rels', RELS)
 
     if (!inp.template) {
-      stream('3D/3dmodel.model', plainChunks(meshes, names))
+      stream('3D/3dmodel.model', plainChunks(meshes, names, inp.title))
       addSmall(
         'swap-instructions.txt',
         swapInstructions(inp.title, inp.plan, inp.filaments, inp.print, inp.sizeMm),
@@ -335,9 +398,12 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
     const tx = bedCenter - inp.sizeMm[0] / 2,
       ty = bedCenter - inp.sizeMm[1] / 2
     const transform = `1 0 0 0 1 0 0 0 1 ${num(tx)} ${num(ty)} 0`
+    // How objects group into slicer objects (see ThreeMfInput.groups); default = each mesh on its own.
+    // Only the slicer-project path honors grouping — plainChunks ignores it — so it's scoped here.
+    const groups = inp.groups ?? meshes.map((_, i) => [i])
     addSmall(
       '3D/3dmodel.model',
-      wrapperModel(meshes.length, inp.title, inp.template.application, transform),
+      wrapperModel(meshes.length, groups, inp.title, inp.template.application, transform),
     )
     addSmall('3D/_rels/3dmodel.model.rels', MODEL_RELS)
     stream('3D/Objects/object_1.model', objectsModel(meshes))
@@ -345,7 +411,10 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
       'Metadata/project_settings.config',
       projectConfigFor(inp.template, inp.filaments, inp.print).text,
     )
-    addSmall('Metadata/model_settings.config', modelSettings(names, transform))
+    addSmall(
+      'Metadata/model_settings.config',
+      modelSettings(names, groups, inp.groupNames, transform),
+    )
     addSmall('Metadata/slice_info.config', sliceInfo(inp.filaments))
     addSmall('Metadata/custom_gcode_per_layer.xml', bambuSwaps(inp.plan, inp.filaments))
     addSmall(

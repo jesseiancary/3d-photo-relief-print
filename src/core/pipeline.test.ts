@@ -208,7 +208,7 @@ describe('end to end', () => {
     expect(strFromU8(files['Metadata/custom_gcode_per_layer.xml'])).not.toContain('tool_change')
   })
 
-  it('lithophane border: a second watertight frame object, same material/transform', () => {
+  it('lithophane border: litho + frame grouped into one assembled object, same material/transform', () => {
     const s = defaultSettings()
     s.mode = 'lithophane'
     s.print.heightIn = 1
@@ -238,7 +238,8 @@ describe('end to end', () => {
     const { mesh } = buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
     expect(checkManifold(mesh).bad).toBe(0)
 
-    // Bambu project: both meshes ship as separate objects on one plate, single material
+    // Bambu project: both meshes are separate geometry objects, GROUPED into one assembled slicer
+    // object (two parts, one build item), single material.
     const files = unzipSync(
       write3mf({
         mesh,
@@ -248,10 +249,14 @@ describe('end to end', () => {
         print: s.print,
         template: DEFAULT_LITHOPHANE_TEMPLATE,
         sizeMm: [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx],
-        border,
+        extras: [{ mesh: border, name: 'Framed (border)' }],
+        groups: [[0, 1]],
+        mainName: 'Framed (lithophane)',
+        groupNames: ['Framed (assembly)'],
       }),
     )
     const object = strFromU8(files['3D/Objects/object_1.model'])
+    // still two distinct geometry objects (litho + frame), all triangles present
     expect((object.match(/<object /g) ?? []).length).toBe(2)
     expect((object.match(/<triangle /g) ?? []).length).toBe(
       (mesh.triangles.length + border.triangles.length) / 3,
@@ -263,15 +268,47 @@ describe('end to end', () => {
       .map((m) => m.slice(8, -1))
     expect(new Set(uuids).size).toBe(uuids.length)
     const wrapper = strFromU8(files['3D/3dmodel.model'])
-    const items = wrapper.match(/<item [^>]*>/g) ?? []
-    expect(items.length).toBe(2) // one build item per object
-    // both objects share one build transform (authored in the same world coordinates)
-    const txOf = (item: string) => item.match(/transform="([^"]*)"/)![1]
-    expect(txOf(items[0]!)).toBe(txOf(items[1]!))
+    // grouped: ONE wrapper object with two components (the litho + the frame), one build item
+    expect((wrapper.match(/<object /g) ?? []).length).toBe(1)
+    expect((wrapper.match(/<item /g) ?? []).length).toBe(1)
+    const firstObj = wrapper.slice(wrapper.indexOf('<object '), wrapper.indexOf('</object>'))
+    expect((firstObj.match(/<component /g) ?? []).length).toBe(2)
+    expect(firstObj).toContain('objectid="1"') // litho
+    expect(firstObj).toContain('objectid="2"') // frame
+    // Bambu's assembled-object layout: the placement transform rides the COMPONENTS (both the same
+    // centering matrix) and the build item is identity — net plate position is component ∘ item either way.
+    const IDENTITY = '1 0 0 0 1 0 0 0 1 0 0 0'
+    const itemTx = wrapper.match(/<item [^>]*transform="([^"]*)"/)![1]
+    expect(itemTx).toBe(IDENTITY)
+    const compTxs = [...firstObj.matchAll(/<component [^>]*transform="([^"]*)"/g)].map((m) => m[1])
+    expect(compTxs).toHaveLength(2)
+    expect(compTxs[0]).toBe(compTxs[1]) // one shared centering transform
+    expect(compTxs[0]).not.toBe(IDENTITY) // ...and it's the real placement, not identity
     const settings = strFromU8(files['Metadata/model_settings.config'])
-    expect((settings.match(/<model_instance>/g) ?? []).length).toBe(2)
-    // both objects (litho + frame) assigned to the same single extruder → one material
-    expect((settings.match(/key="extruder" value="1"/g) ?? []).length).toBe(4) // object + part, ×2
+    // one model object with two parts, one instance
+    expect((settings.match(/<object /g) ?? []).length).toBe(1)
+    expect((settings.match(/<part /g) ?? []).length).toBe(2)
+    expect((settings.match(/<model_instance>/g) ?? []).length).toBe(1)
+    // the assembled object and its two parts carry the fixed names (groupNames + mainName/extras); the
+    // object name is distinct from the first part's, so it comes from groupNames, not a fallback.
+    const objBlock = settings.slice(settings.indexOf('<object '), settings.indexOf('</object>'))
+    expect(objBlock).toContain('<metadata key="name" value="Framed (assembly)"/>')
+    expect(objBlock).toContain('<metadata key="name" value="Framed (lithophane)"/>')
+    expect(objBlock).toContain('<metadata key="name" value="Framed (border)"/>')
+    // the file Title stays the project title, not the part name
+    expect(wrapper).toContain('<metadata name="Title">Framed</metadata>')
+    // assemble block mirrors Bambu: identity on the object-level item, the placement on each volume item
+    const asmInstanceTx = settings.match(
+      /<assemble_item [^>]*instance_id="0"[^>]*transform="([^"]*)"/,
+    )![1]
+    expect(asmInstanceTx).toBe(IDENTITY)
+    const volTxs = [
+      ...settings.matchAll(/<assemble_item [^>]*volume_id="\d+"[^>]*transform="([^"]*)"/g),
+    ].map((m) => m[1])
+    expect(volTxs).toHaveLength(2) // one per part
+    for (const t of volTxs) expect(t).toBe(compTxs[0]) // same placement as the components
+    // the one object + its two parts all assigned to the single extruder → one material
+    expect((settings.match(/key="extruder" value="1"/g) ?? []).length).toBe(3) // object + 2 parts
     // still a single filament slot (the frame reuses the lithophane material)
     expect(exportFilaments(s)).toHaveLength(1)
     // the three Bambu loader rules still hold
@@ -279,7 +316,7 @@ describe('end to end', () => {
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     expect(files['Metadata/project_settings.config']).toBeDefined()
 
-    // plain geometry export also emits both objects + a build item each
+    // plain geometry doesn't honor grouping — it still emits both objects + a build item each
     const plain = unzipSync(
       write3mf({
         mesh,
@@ -289,7 +326,8 @@ describe('end to end', () => {
         print: s.print,
         template: null,
         sizeMm: [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx],
-        border,
+        extras: [{ mesh: border, name: 'Framed (border)' }],
+        groups: [[0, 1]],
       }),
     )
     const plainModel = strFromU8(plain['3D/3dmodel.model'])
@@ -393,7 +431,7 @@ describe('end to end', () => {
       sizeMm: [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx] as [number, number],
     }
     const omitted = unzipSync(write3mf(common))
-    const explicit = unzipSync(write3mf({ ...common, border: null }))
+    const explicit = unzipSync(write3mf({ ...common, extras: [] }))
     const wrapper = strFromU8(omitted['3D/3dmodel.model'])
     const object = strFromU8(omitted['3D/Objects/object_1.model'])
     expect((object.match(/<object /g) ?? []).length).toBe(1)
@@ -403,7 +441,7 @@ describe('end to end', () => {
     expect(wrapper).toContain('objectid="1" p:UUID="00000000-0000-0000-0000-000000000003"')
     expect(wrapper).toContain('<build p:UUID="00000000-0000-0000-0000-000000000004">')
     expect(wrapper).toContain('objectid="2" p:UUID="00000000-0000-0000-0000-000000000005"')
-    // explicit border:null is identical to omitting it
+    // an explicit empty extras list is identical to omitting it
     expect(strFromU8(explicit['3D/3dmodel.model'])).toBe(wrapper)
     expect(strFromU8(explicit['3D/Objects/object_1.model'])).toBe(object)
   })

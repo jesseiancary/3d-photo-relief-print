@@ -1,7 +1,9 @@
+import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 
 import { defaultSettings } from '@/core/defaults'
 import type { Gray } from '@/core/image'
+import { DEFAULT_LITHOPHANE_TEMPLATE } from '@/core/template'
 
 import { createHandler, type SrcRect, type ToGray } from './handler'
 import type { Response } from './protocol'
@@ -84,6 +86,41 @@ describe('createHandler', () => {
     if (done?.kind !== 'exported') throw new Error('no lithophane export')
     expect(done.bytes.byteLength).toBeGreaterThan(0)
     expect(done.triangles).toBeGreaterThan(0)
+  }, 15000)
+
+  it('groups a flat lithophane border with the litho into one assembled object (2 parts)', () => {
+    const { posts, handle } = harness()
+    handle({ kind: 'load', bitmap: fakeBitmap })
+    const s = smallSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, border: 2 } // a 2 mm frame
+    handle({
+      kind: 'export',
+      reqId: 6,
+      settings: s,
+      title: 'litho',
+      template: DEFAULT_LITHOPHANE_TEMPLATE,
+      bedMm: 256,
+    })
+    const done = posts.find((p) => p.kind === 'exported')
+    if (done?.kind !== 'exported') throw new Error('no bordered lithophane export')
+    const files = unzipSync(done.bytes)
+    const object = strFromU8(files['3D/Objects/object_1.model'])
+    const wrapper = strFromU8(files['3D/3dmodel.model'])
+    const model = strFromU8(files['Metadata/model_settings.config'])
+    // two geometry objects (litho + frame), grouped into ONE slicer object: 1 build item, 1 model
+    // object carrying 2 parts, 1 instance
+    expect((object.match(/<object /g) ?? []).length).toBe(2)
+    expect((wrapper.match(/<item /g) ?? []).length).toBe(1)
+    expect((model.match(/<object /g) ?? []).length).toBe(1)
+    expect((model.match(/<part /g) ?? []).length).toBe(2)
+    expect((model.match(/<model_instance>/g) ?? []).length).toBe(1)
+    // the assembled object and its two parts are named off the title: "litho (assembly)" → "(lithophane)", "(border)"
+    expect(model).toContain('<metadata key="name" value="litho (assembly)"/>')
+    expect(model).toContain('<metadata key="name" value="litho (lithophane)"/>')
+    expect(model).toContain('<metadata key="name" value="litho (border)"/>')
+    // the project title still drives the file Title, not the part name
+    expect(wrapper).toContain('<metadata name="Title">litho</metadata>')
   }, 15000)
 
   it('meshes lithophanes at the nozzle-derived pitch — a bigger nozzle yields far fewer triangles', () => {
