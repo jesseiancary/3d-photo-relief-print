@@ -1,11 +1,12 @@
 /** Runs in the Web Worker (or on the main thread as a fallback when workers are unavailable). */
 import { applyCornerAlpha, gridFor, histogram, rgbaToGray, type Gray } from '../core/image'
-import { cornerMask } from '../core/mesh'
+import { cornerMask, type Mesh } from '../core/mesh'
 import {
   borderRingCells,
   buildBorderMesh,
   buildLithophaneMesh,
   buildMesh,
+  buildVerticalAssembly,
   exportFilaments,
   grayRGBA,
   insetRoundedMask,
@@ -176,24 +177,58 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         // Lithophane: smooth heightmap mesh (continuous top). Its samples are grid vertices, so the
         // footprint is one pitch smaller than the terraced relief mesh — pass that true size for
         // centering. Relief keeps the terraced builder and [widthMm, heightMm] unchanged.
-        const { mesh, pinches } = litho
-          ? buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
-          : buildMesh(p.tones, g.cols, g.rows, p.plan, g.mmPerPx, s.print.cornerRadius)
-        // Lithophane border: a separate maxMm-tall frame mesh authored in the main mesh's world
-        // coordinates. The litho (0) + frame (1) are GROUPED into one assembled slicer object (two
-        // parts sharing a build item) so they stay registered and move as a unit, rather than two
-        // independent objects on the plate. No frame → a single object (the default layout).
-        const border = litho ? buildBorderMesh(g.cols, g.rows, s, g.mmPerPx) : null
-        const extras = border ? [{ mesh: border, name: `${req.title} (border)` }] : []
-        const groups = border ? [[0, 1]] : undefined
-        // When grouped, the assembled object and its two parts are named off the project title
-        // ("Title (assembly)" → "Title (lithophane)", "Title (border)"); the title itself still drives
-        // the file/Title metadata.
-        const mainName = border ? `${req.title} (lithophane)` : undefined
-        const groupNames = border ? [`${req.title} (assembly)`] : undefined
-        const sizeMm: [number, number] = litho
-          ? [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx]
-          : [g.widthMm, g.heightMm]
+        // Three mesh shapes:
+        //  - vertical lithophane: stood-up panel + optional border + two back braces. With a border the
+        //    litho surface is clipped/centered (floats at ≈ the border width), so the litho + border are
+        //    GROUPED into one slicer object (parts sharing a build item) — the object reaches the bed via
+        //    the border and the slicer can't auto-drop the floating surface. Scaffolds stay separate;
+        //  - flat lithophane: smooth heightmap panel + optional border frame, grouped the same way. Its
+        //    samples are grid vertices, so the footprint is one pitch smaller than the terraced relief mesh;
+        //  - relief: the terraced builder with [widthMm, heightMm] unchanged.
+        // Grouped objects and their parts are named off the project title ("Title (assembly)" →
+        // "Title (lithophane)", "Title (border)"); the title itself still drives the file/Title metadata.
+        let mesh: Mesh
+        let pinches: number
+        let extras: { mesh: Mesh; name: string }[]
+        let sizeMm: [number, number]
+        let groups: number[][] | undefined
+        let mainName: string | undefined
+        let groupNames: string[] | undefined
+        if (litho && s.lithophane.vertical) {
+          const a = buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+          mesh = a.panel
+          pinches = 0
+          extras = [
+            ...(a.border ? [{ mesh: a.border, name: `${req.title} (border)` }] : []),
+            { mesh: a.scaffolds[0], name: `${req.title} (left scaffold)` },
+            { mesh: a.scaffolds[1], name: `${req.title} (right scaffold)` },
+          ]
+          sizeMm = a.sizeMm
+          // Group the litho (0) + border (1) into one assembled object; scaffolds (2,3) each their own.
+          // (No border → the litho sits on the bed and won't float, so the default layout is fine.)
+          groups = a.border ? [[0, 1], [2], [3]] : undefined
+          mainName = a.border ? `${req.title} (lithophane)` : undefined
+          groupNames = a.border ? [`${req.title} (assembly)`] : undefined
+        } else if (litho) {
+          const r = buildLithophaneMesh(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+          mesh = r.mesh
+          pinches = r.pinches
+          const border = buildBorderMesh(g.cols, g.rows, s, g.mmPerPx)
+          extras = border ? [{ mesh: border, name: `${req.title} (border)` }] : []
+          groups = border ? [[0, 1]] : undefined
+          mainName = border ? `${req.title} (lithophane)` : undefined
+          groupNames = border ? [`${req.title} (assembly)`] : undefined
+          sizeMm = [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx]
+        } else {
+          const r = buildMesh(p.tones, g.cols, g.rows, p.plan, g.mmPerPx, s.print.cornerRadius)
+          mesh = r.mesh
+          pinches = r.pinches
+          extras = []
+          groups = undefined
+          mainName = undefined
+          groupNames = undefined
+          sizeMm = [g.widthMm, g.heightMm]
+        }
         const bytes = write3mf(
           {
             mesh,

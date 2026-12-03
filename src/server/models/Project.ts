@@ -40,7 +40,10 @@ const SettingsSchema = new Schema(
     tones: new Schema({ mode: { type: String, enum: ['photo', 'graphic'] }, count: Number }, sub),
     crop: new Schema({ x: Number, y: Number, w: Number, h: Number }, sub),
     filaments: { type: [FilamentSchema], default: [] },
-    lithophane: new Schema({ color: String, minMm: Number, maxMm: Number, border: Number }, sub),
+    lithophane: new Schema(
+      { color: String, minMm: Number, maxMm: Number, border: Number, vertical: Boolean },
+      sub,
+    ),
   },
   sub,
 )

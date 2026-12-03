@@ -44,6 +44,14 @@ describe('mergeSettings', () => {
     const custom = [{ id: 'x', name: 'Custom', color: '#abcdef', td: 1, layers: null }]
     expect(mergeSettings(d, { filaments: custom }).filaments).toBe(custom)
   })
+
+  it('backfills a missing lithophane.vertical from defaults (pre-field persisted settings)', () => {
+    const d = defaultSettings()
+    // A lithophane slice persisted before the vertical toggle existed carries no `vertical`.
+    const { vertical: _drop, ...legacyLitho } = d.lithophane
+    const merged = mergeSettings(d, { lithophane: legacyLitho as Settings['lithophane'] })
+    expect(merged.lithophane.vertical).toBe(false)
+  })
 })
 
 describe('settings (de)serialization', () => {

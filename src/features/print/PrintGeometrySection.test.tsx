@@ -65,4 +65,16 @@ describe('PrintGeometrySection', () => {
     renderSection(false)
     expect(screen.queryByRole('slider', { name: /Border/ })).not.toBeInTheDocument()
   })
+
+  it('lithophane mode shows the Orientation selector and reports vertical changes', () => {
+    const { onLithophaneChange } = renderSection(true)
+    expect(screen.getByRole('radiogroup', { name: 'Orientation' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Vertical' }))
+    expect(onLithophaneChange).toHaveBeenCalledWith({ vertical: true })
+  })
+
+  it('relief mode has no Orientation selector (it is lithophane-only)', () => {
+    renderSection(false)
+    expect(screen.queryByRole('radiogroup', { name: 'Orientation' })).not.toBeInTheDocument()
+  })
 })
