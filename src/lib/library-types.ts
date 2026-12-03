@@ -7,6 +7,7 @@
 import { z } from 'zod'
 
 import {
+  BORDER_MAX_MM,
   DEFAULT_NOZZLE_MM,
   LITHO_CEIL_MM,
   LITHO_FLOOR_MM,
@@ -154,9 +155,9 @@ export const settingsSchema = z.object({
       color: z.string().min(1),
       minMm: z.number().min(LITHO_FLOOR_MM).max(LITHO_CEIL_MM),
       maxMm: z.number().min(LITHO_FLOOR_MM).max(LITHO_CEIL_MM),
-      // Defaulted so a body from a client built before the frame existed backfills here (matches the
-      // read path through mergeSettings), instead of writes hard-failing on the missing field.
-      border: z.boolean().default(false),
+      // Frame width in mm (0 = none). Defaulted so a partial body that omits the field validates
+      // (matching the tolerant read path through mergeSettings) instead of hard-failing.
+      border: z.number().int().min(0).max(BORDER_MAX_MM).default(0),
     })
     // Reject an inverted/degenerate range at the boundary; a min ≥ max yields a toneless lithophane.
     .refine((l) => l.minMm < l.maxMm, 'min thickness must be less than max thickness'),

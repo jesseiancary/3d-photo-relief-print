@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { BORDER_WIDTH_MM, defaultSettings } from '@/core/defaults'
+import { defaultSettings } from '@/core/defaults'
 
 import { TonesSection } from './TonesSection'
 
@@ -51,11 +51,9 @@ describe('TonesSection', () => {
     expect(onLithophaneChange).toHaveBeenCalledWith({ maxMm: 2.5 })
   })
 
-  it('enabling the border reports a lithophane patch', () => {
-    const { onLithophaneChange } = renderSection('lithophane')
-    const border = screen.getByRole('radiogroup', { name: 'Border' })
-    expect(border).toBeInTheDocument()
-    fireEvent.click(within(border).getByText(`${BORDER_WIDTH_MM} mm border`))
-    expect(onLithophaneChange).toHaveBeenCalledWith({ border: true })
+  it('no longer hosts the Border control (it moved to Print Geometry)', () => {
+    renderSection('lithophane')
+    expect(screen.queryByRole('slider', { name: /Border/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Border' })).not.toBeInTheDocument()
   })
 })

@@ -2,8 +2,8 @@ import { Hint } from '@/components/Hint'
 import { NumberField } from '@/components/NumberField'
 import { Section } from '@/components/Section'
 import { Slider } from '@/components/Slider'
-import { NOZZLE_OPTIONS } from '@/core/defaults'
-import type { PrintSettings } from '@/core/types'
+import { BORDER_MAX_MM, NOZZLE_OPTIONS } from '@/core/defaults'
+import type { LithophaneSettings, PrintSettings } from '@/core/types'
 import type { PrinterProfileDTO, UnitsPref } from '@/lib/library-types'
 import { formatSize, MM_PER_IN, sizeDigits, toMm, unitLabel } from '@/lib/units'
 
@@ -12,6 +12,10 @@ interface Props {
   defaults: PrintSettings
   /** lithophane mode: the opaque base doesn't apply (the floor is the min thickness instead) */
   litho?: boolean
+  /** lithophane frame settings — the perimeter border width lives here (litho mode only) */
+  lithophane: LithophaneSettings
+  lithophaneDefaults: LithophaneSettings
+  onLithophaneChange: (patch: Partial<LithophaneSettings>) => void
   nBase: number
   actualBase: number
   heightMm: number
@@ -28,6 +32,9 @@ export function PrintGeometrySection({
   print: p,
   defaults,
   litho = false,
+  lithophane,
+  lithophaneDefaults,
+  onLithophaneChange,
   nBase,
   actualBase,
   heightMm,
@@ -117,6 +124,25 @@ export function PrintGeometrySection({
         defaultValue={defaults.cornerRadius}
         onChange={(v) => onChange({ cornerRadius: v })}
       />
+      {litho && (
+        <Slider
+          id="litho-border"
+          label="Border"
+          unit="mm"
+          min={0}
+          max={BORDER_MAX_MM}
+          step={1}
+          digits={0}
+          value={lithophane.border}
+          defaultValue={lithophaneDefaults.border}
+          hint={
+            lithophane.border > 0
+              ? `A ${lithophane.border} mm frame (same material, ${lithophane.maxMm.toFixed(2)} mm tall) replaces the outer edge and prints as a separate object.`
+              : 'A solid frame around the edge, printed as a separate object at the max thickness. 0 = none.'
+          }
+          onChange={(v) => onLithophaneChange({ border: v })}
+        />
+      )}
       <details>
         <summary className="cursor-pointer text-body font-medium text-foreground">
           Layer Settings

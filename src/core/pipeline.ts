@@ -1,4 +1,4 @@
-import { BORDER_WIDTH_MM, LITHO_MAX_SLOPE_DEG, LITHO_PITCH_PER_NOZZLE } from './defaults'
+import { LITHO_MAX_SLOPE_DEG, LITHO_PITCH_PER_NOZZLE } from './defaults'
 import { adjust, quantize, slopeLimit, type Gray } from './image'
 import { cornerMask, fixPinches, heightmapMesh, terraceMesh, type Mesh } from './mesh'
 import {
@@ -167,7 +167,7 @@ export function insetRoundedMask(w: number, h: number, radiusCells: number, r: n
 
 /**
  * Ring width in grid cells for the lithophane frame, or 0 when no (valid) frame applies: the border is
- * off, or the footprint is too small to hold a BORDER_WIDTH_MM ring plus a non-empty interior. Derived
+ * off (width 0), or the footprint is too small to hold the border-width ring plus a non-empty interior. Derived
  * from `pitch` (mm per cell) so it tracks the same mesh resolution as the lithophane surface. The guard
  * is on the rectangular interior; the rounded interior stays non-empty regardless of corner radius
  * because cornerMask clamps its radius to min(iw,ih)/2 (see insetRoundedMask), so the frame is always a
@@ -175,7 +175,7 @@ export function insetRoundedMask(w: number, h: number, radiusCells: number, r: n
  */
 export function borderRingCells(cols: number, rows: number, pitch: number, s: Settings): number {
   if (!s.lithophane.border) return 0
-  const r = Math.max(1, Math.round(BORDER_WIDTH_MM / pitch))
+  const r = Math.max(1, Math.round(s.lithophane.border / pitch))
   // The litho footprint is (cols-1)×(rows-1) cells; the interior is cells [r, cols-2-r] × [r, rows-2-r].
   // It must be non-empty (r ≤ cols-2-r), i.e. cols-1 ≥ 2r+1 and rows-1 ≥ 2r+1.
   if (cols - 1 < 2 * r + 1 || rows - 1 < 2 * r + 1) return 0
@@ -183,10 +183,12 @@ export function borderRingCells(cols: number, rows: number, pitch: number, s: Se
 }
 
 /**
- * The perimeter frame as its own solid: a flat-top ring of uniform width BORDER_WIDTH_MM and height
- * maxMm. When the print has a corner radius, the ring is a rounded-rectangle band — BOTH its outer and
- * inner corners follow the radius (concentric arcs), so the width stays uniform around the curve rather
- * than getting cropped; radius 0 → a plain rectangular frame. Returns null when no frame applies (see
+ * The perimeter frame as its own solid: a flat-top ring of width s.lithophane.border mm and height
+ * maxMm. When the print has a corner radius, the ring is a rounded-rectangle band — its outer corners
+ * follow the radius, and its inner corners follow radius − ring (concentric arcs) so the width stays
+ * uniform around the curve rather than getting cropped. When the ring is wider than the radius the inner
+ * radius clamps to 0, so the inner corners go square and the band widens at the corners (still watertight,
+ * positive-volume — just not uniform there); radius 0 → a plain rectangular frame. Returns null when no frame applies (see
  * borderRingCells). Built with terraceMesh — which, unlike heightmapMesh's convex-only cap, makes
  * watertight solids over footprints with a hole (and the grid-based bottom cap handles the rounded,
  * non-convex outline). Uses (cols-1)×(rows-1) cells and the same `pitch` and corner-radius basis as the
