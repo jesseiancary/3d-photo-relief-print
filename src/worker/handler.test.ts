@@ -123,6 +123,34 @@ describe('createHandler', () => {
     expect(wrapper).toContain('<metadata name="Title">litho</metadata>')
   }, 15000)
 
+  it('groups a vertical lithophane border with the litho into one object (litho+border, 2 scaffolds)', () => {
+    const { posts, handle } = harness()
+    handle({ kind: 'load', bitmap: fakeBitmap })
+    const s = smallSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true, border: 2 }
+    handle({
+      kind: 'export',
+      reqId: 7,
+      settings: s,
+      title: 'v',
+      template: DEFAULT_LITHOPHANE_TEMPLATE,
+      bedMm: 256,
+    })
+    const done = posts.find((p) => p.kind === 'exported')
+    if (done?.kind !== 'exported') throw new Error('no vertical export')
+    expect(done.bytes.byteLength).toBeGreaterThan(0)
+    const files = unzipSync(done.bytes)
+    const wrapper = strFromU8(files['3D/3dmodel.model'])
+    const model = strFromU8(files['Metadata/model_settings.config'])
+    // 3 slicer objects (litho+border grouped, + 2 scaffolds): 3 build items, 3 model objects
+    expect((wrapper.match(/<item /g) ?? []).length).toBe(3)
+    expect((model.match(/<object /g) ?? []).length).toBe(3)
+    // the grouped object carries 2 parts (litho + border); the other two carry 1 each → 4 parts total
+    expect((model.match(/<part /g) ?? []).length).toBe(4)
+    expect((model.match(/<model_instance>/g) ?? []).length).toBe(3)
+  }, 15000)
+
   it('meshes lithophanes at the nozzle-derived pitch — a bigger nozzle yields far fewer triangles', () => {
     const trisFor = (nozzleMm: number) => {
       const { posts, handle } = harness()

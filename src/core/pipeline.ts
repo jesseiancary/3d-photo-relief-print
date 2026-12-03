@@ -1,6 +1,24 @@
 import { LITHO_MAX_SLOPE_DEG, LITHO_PITCH_PER_NOZZLE } from './defaults'
 import { adjust, quantize, slopeLimit, type Gray } from './image'
-import { cornerMask, fixPinches, heightmapMesh, terraceMesh, type Mesh } from './mesh'
+import {
+  cornerMask,
+  fixPinches,
+  heightmapMesh,
+  standUpMesh,
+  terraceMesh,
+  translateMesh,
+  type Mesh,
+  type StandOrientation,
+} from './mesh'
+import {
+  SCAFFOLD_DEPTH_MM,
+  SCAFFOLD_LB,
+  SCAFFOLD_MIN_HEIGHT_MM,
+  SCAFFOLD_RB,
+  SCAFFOLD_X_HALF,
+  SCAFFOLD_Y_HALF,
+  SCAFFOLD_Z_HALF,
+} from './scaffoldTemplate'
 import {
   lithophaneRange,
   lithophaneThickness,
@@ -132,16 +150,29 @@ export function buildLithophaneMesh(
   pitch: number,
 ): { mesh: Mesh; pinches: number } {
   const Z = lithophaneThickness(adjusted, s.lithophane, s.print)
+  return {
+    mesh: heightmapMesh(Z, cols, rows, pitch, lithophaneKeepMask(cols, rows, s, pitch)),
+    pinches: 0,
+  }
+}
+
+/**
+ * The litho surface keep-mask. Border on: clip the litho to the inset rounded region so it abuts the
+ * frame instead of overlapping it, using the SAME corner-radius basis as buildBorderMesh — the
+ * (cols-1)×(rows-1) cell footprint — so the litho's inset edge and the frame's inner wall describe one
+ * curve. Border off: the standard rounded footprint on the point grid (the established basis). Shared
+ * by the flat and vertical mesh paths so the border composes with both.
+ */
+export function lithophaneKeepMask(
+  cols: number,
+  rows: number,
+  s: Settings,
+  pitch: number,
+): Uint8Array | null {
   const r = borderRingCells(cols, rows, pitch, s)
-  // Border on: clip the litho to the inset rounded region so it abuts the frame instead of overlapping
-  // it, using the SAME corner-radius basis as buildBorderMesh — the (cols-1)×(rows-1) cell footprint —
-  // so the litho's inset edge and the frame's inner wall describe one curve. Border off: the standard
-  // rounded footprint on the point grid (the established basis, unchanged).
-  const keep =
-    r > 0
-      ? insetRoundedMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols - 1, rows - 1), r)
-      : cornerMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols, rows))
-  return { mesh: heightmapMesh(Z, cols, rows, pitch, keep), pinches: 0 }
+  return r > 0
+    ? insetRoundedMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols - 1, rows - 1), r)
+    : cornerMask(cols, rows, (s.print.cornerRadius / 100) * Math.max(cols, rows))
 }
 
 /**
@@ -216,6 +247,118 @@ export function buildBorderMesh(
   // A stepped rounded corner can leave a diagonal-only pinch, same as the relief path — clear it.
   fixPinches(H, cc, rr)
   return terraceMesh(H, cc, rr, [0, s.lithophane.maxMm], pitch)
+}
+
+/** The vertical-print assembly: a stood-up panel, an optional border, and two scaffold struts. */
+export interface VerticalAssembly {
+  /**
+   * the stood-up lithophane surface. When a border applies, this is clipped/inset so it is CENTERED in
+   * the border — it floats at z ≈ the border width (s.lithophane.border). The export MERGES it with
+   * `border` into one object so the combined object reaches the bed and the slicer won't auto-drop the
+   * floating surface.
+   */
+  panel: Mesh
+  /** the optional border frame, stood up with the panel (reaches the bed; null when border is off) */
+  border: Mesh | null
+  /** the two scaffold struts, [left corner, right corner] */
+  scaffolds: Mesh[]
+  /** the assembly's bed footprint [scaffold depth + deepest relief present, width] for centering */
+  sizeMm: [number, number]
+}
+
+/**
+ * Place a scaffold template (in its native frame — x∈[-X_HALF,X_HALF] with the weld face at +X_HALF,
+ * contact edge at ±Y_HALF, z∈[-Z_HALF,Z_HALF]) into the standing assembly:
+ *  - X: shift so the +X_HALF weld face lands at Xs = SCAFFOLD_DEPTH_MM (the panel back plane) and the
+ *    foot reaches Xs=0 behind it.
+ *  - Y: shift by `dy` so the contact edge sits at the target back corner.
+ *  - Z: a corner-preserving height remap — the foot (z<0) stays at its native size on the bed, the top
+ *    cap (z>0) moves to the lithophane height; the strut (which has no mid-height vertices) stretches.
+ *    At heightMm == 2·Z_HALF this is the identity (reproduces the sample exactly).
+ * The remap is monotonic in z (top always ends up above the foot for any sane height), so winding and
+ * the manifold edge-pairing are preserved; triangles are copied unchanged.
+ */
+export function placeScaffold(template: Mesh, dy: number, heightMm: number): Mesh {
+  const src = template.positions
+  const out = new Float32Array(src.length)
+  const topShift = heightMm - SCAFFOLD_Z_HALF // z>0: z + heightMm - Z_HALF  (top → heightMm)
+  for (let i = 0; i < src.length; i += 3) {
+    out[i] = src[i] + SCAFFOLD_X_HALF // weld face (+X_HALF) → Xs = SCAFFOLD_DEPTH_MM; foot → 0
+    out[i + 1] = src[i + 1] + dy
+    const z = src[i + 2]
+    out[i + 2] = z < 0 ? z + SCAFFOLD_Z_HALF : z + topShift
+  }
+  return { positions: out, triangles: template.triangles.slice() }
+}
+
+/**
+ * Build the standing lithophane assembly for vertical printing: the panel stood on its LONGER edge
+ * (relief depth flat on the bed-X, image's longer dimension on bed-Y, shorter rising in +Z), the
+ * optional decorative border (stood up with the panel so it stays registered), and the two exact Bambu
+ * scaffold struts (scaffoldTemplate.ts) welded to the two back corner edges — positioned by the
+ * lithophane width and scaled to its standing height. The struts reach SCAFFOLD_DEPTH_MM behind the
+ * panel; the panel is seated that far forward so the strut weld faces meet its flat back.
+ *
+ * Every object is authored in ONE shared world frame with its min corner at the origin, so the 3MF
+ * writer's single centering translation places the whole assembly — no per-object transforms. Each
+ * returned mesh is an independent watertight solid; the slicer unions the abutting faces at print
+ * (exactly as the sample file and the existing border object do).
+ */
+export function buildVerticalAssembly(
+  adjusted: Gray,
+  cols: number,
+  rows: number,
+  s: Settings,
+  pitch: number,
+): VerticalAssembly {
+  const W = (cols - 1) * pitch // image width (flat X extent)
+  const Hh = (rows - 1) * pitch // image height (flat Y extent)
+  const orientation: StandOrientation = W >= Hh ? 'landscape' : 'portrait'
+  const Wb = Math.max(W, Hh) // on-bed width after standing (the longer edge)
+  const Hb = Math.min(W, Hh) // standing height = the shorter edge (the scaffolds match this)
+  const depth = SCAFFOLD_DEPTH_MM // how far the scaffolds reach behind the panel
+
+  // Panel + border: stand up and seat `depth` forward so the panel back plane is at Xs=depth, flush with
+  // the scaffold weld faces; both sit on the bed (Zs from 0). When a border applies, the litho surface is
+  // clipped/inset, so after standing it floats at z ≈ the border width — centered in the border. The
+  // border shares the transform and reaches the bed; the export merges the two so the object doesn't float.
+  const seat = (m: Mesh) => translateMesh(standUpMesh(m, orientation, W), depth, 0, 0)
+  const Z = lithophaneThickness(adjusted, s.lithophane, s.print)
+  const panel = seat(heightmapMesh(Z, cols, rows, pitch, lithophaneKeepMask(cols, rows, s, pitch)))
+  const flatBorder = buildBorderMesh(cols, rows, s, pitch)
+  const border = flatBorder ? seat(flatBorder) : null
+
+  // Depth (bed-X) reserved for centering: the deepest relief actually present, not the full maxMm slab.
+  // A border frame is a flat maxMm-tall slab, so it reaches maxMm; without one, the panel's own thickest
+  // point (max of Z, always ≤ maxMm) is the real extent. Reserving maxMm for a thinner panel would
+  // off-center the plate in X by half the unused depth.
+  let maxThickness = 0
+  for (let i = 0; i < Z.length; i++) if (Z[i] > maxThickness) maxThickness = Z[i]
+  const D = border ? s.lithophane.maxMm : maxThickness
+
+  // Two scaffolds, welded to the two back corner edges (by width) and scaled to the panel height. LB's
+  // contact edge (native y=-Y_HALF) lands at the left corner (Ys=0); RB's (native y=+Y_HALF) at the
+  // right corner (Ys=Wb). Height is clamped to SCAFFOLD_MIN_HEIGHT_MM so the strut can't fold on a
+  // sub-~20 mm panel (see the constant).
+  const scaffoldH = Math.max(Hb, SCAFFOLD_MIN_HEIGHT_MM)
+  const scaffolds = [
+    placeScaffold(SCAFFOLD_LB, SCAFFOLD_Y_HALF, scaffoldH),
+    placeScaffold(SCAFFOLD_RB, Wb - SCAFFOLD_Y_HALF, scaffoldH),
+  ]
+
+  // The scaffolds are a fixed 2·SCAFFOLD_Y_HALF deep along the width; on a panel narrower than that, the
+  // right scaffold would cross Ys=0. Re-origin everything in Y and report the true footprint so the
+  // writer still centers the assembly on the bed. For a normal-width panel (Wb ≥ 2·Y_HALF) yMin=0 and
+  // this is a no-op.
+  const yMin = Math.min(0, Wb - 2 * SCAFFOLD_Y_HALF)
+  const yMax = Math.max(Wb, 2 * SCAFFOLD_Y_HALF)
+  const shift = (m: Mesh) => (yMin < 0 ? translateMesh(m, 0, -yMin, 0) : m)
+  return {
+    panel: shift(panel),
+    border: border ? shift(border) : null,
+    scaffolds: scaffolds.map(shift),
+    sizeMm: [depth + D, yMax - yMin],
+  }
 }
 
 /**

@@ -57,6 +57,11 @@ export interface LithophaneSettings {
   maxMm: number
   /** perimeter frame width in mm (0 = none); the frame is maxMm tall and prints as a separate 3MF object */
   border: number
+  /**
+   * print the lithophane standing on edge (longer dimension on the bed) with two back braces that hold
+   * it steady, instead of flat. Adds separate scaffold 3MF objects; off = flat (default).
+   */
+  vertical: boolean
 }
 
 /** Crop rectangle in normalized fractions of the source image (0..1); full frame = {0,0,1,1}. */

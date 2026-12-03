@@ -40,7 +40,7 @@ export const defaultSettings = (): Settings => ({
   // near-white backlit) to 3.2 mm (near-black). At the default 0.08 mm layers this spans ~28 tonal
   // steps, but the printed mesh is a smooth heightmap — the slicer does the quantizing. White is the
   // usual translucent material.
-  lithophane: { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0 },
+  lithophane: { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0, vertical: false },
 })
 
 export const MIN_FILAMENTS = 2
@@ -58,6 +58,11 @@ export const LITHO_CEIL_MM = 4
 // (0 = none). The frame is an inset band that replaces the outer edge of the image and prints as a
 // separate 3MF object at maxMm height. Also bounds the Zod contract (see library-types.ts).
 export const BORDER_MAX_MM = 5
+
+// Vertical-print scaffolding: when a lithophane is stood on edge, two Bambu-derived scaffold struts
+// (the exact `scaffolding_lb`/`rb` meshes from the sample — see scaffoldTemplate.ts) hold it steady.
+// Their shape is fixed; only the height (= the lithophane's) and position (welded to the two back
+// corner edges, by lithophane width) vary. No tunable dimensions live here.
 
 // Lithophane relief walls steeper than this angle (from horizontal) are spread into a ramp so the
 // slicer's support advisor doesn't flag near-vertical "sharp tails" as floating regions. ~70° stays

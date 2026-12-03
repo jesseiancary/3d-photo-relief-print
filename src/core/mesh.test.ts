@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { expectedVolume, heightmapVolume, lcg, randGrid, zsFor } from '@/test/helpers'
+import { expectedVolume, heightmapVolume, lcg, meshBounds, randGrid, zsFor } from '@/test/helpers'
 
-import { checkManifold, cornerMask, fixPinches, heightmapMesh, terraceMesh } from './mesh'
+import {
+  checkManifold,
+  concatMeshes,
+  cornerMask,
+  fixPinches,
+  heightmapMesh,
+  standUpMesh,
+  terraceMesh,
+  translateMesh,
+} from './mesh'
 
 /** A cols×rows Float32 thickness grid of pseudo-random values in [lo, hi]. */
 function randZ(cols: number, rows: number, lo: number, hi: number, seed: number): Float32Array {
@@ -163,6 +172,74 @@ describe('heightmap mesh', () => {
 
   it('throws on a degenerate grid smaller than 2×2', () => {
     expect(() => heightmapMesh(new Float32Array([1]), 1, 1, 1)).toThrow(/2×2/)
+  })
+})
+
+describe('standUpMesh', () => {
+  // A flat slab: a constant-thickness heightmap panel, X=width, Y=height, Z=thickness, bottom at z=0.
+  const cols = 9,
+    rows = 5,
+    pitch = 1,
+    T = 3
+  const W = (cols - 1) * pitch // 8 — the longer edge
+  const Hh = (rows - 1) * pitch // 4 — the shorter edge
+  const flat = heightmapMesh(new Float32Array(cols * rows).fill(T), cols, rows, pitch)
+  const flatVol = checkManifold(flat).volume
+
+  it('landscape puts width on bed-Y, height up-Z, depth on bed-X — a proper rotation', () => {
+    const m = standUpMesh(flat, 'landscape', W)
+    const c = checkManifold(m)
+    expect(c.bad).toBe(0)
+    // det = +1 ⇒ signed volume preserved (sign AND magnitude); a reflection would flip the sign.
+    expect(c.volume).toBeCloseTo(flatVol, 6)
+    expect(c.volume).toBeGreaterThan(0)
+    const b = meshBounds(m)
+    expect(b.min).toEqual([0, 0, 0])
+    expect(b.max[0]).toBeCloseTo(T, 6) // depth → X
+    expect(b.max[1]).toBeCloseTo(W, 6) // width → Y (on the bed)
+    expect(b.max[2]).toBeCloseTo(Hh, 6) // height → Z (up)
+  })
+
+  it('portrait puts height on bed-Y, width up-Z — also a proper rotation (volume sign preserved)', () => {
+    const m = standUpMesh(flat, 'portrait', W)
+    const c = checkManifold(m)
+    expect(c.bad).toBe(0)
+    expect(c.volume).toBeCloseTo(flatVol, 6)
+    expect(c.volume).toBeGreaterThan(0)
+    const b = meshBounds(m)
+    expect(b.min).toEqual([0, 0, 0])
+    expect(b.max[0]).toBeCloseTo(T, 6) // depth → X
+    expect(b.max[1]).toBeCloseTo(Hh, 6) // height → Y (on the bed)
+    expect(b.max[2]).toBeCloseTo(W, 6) // width → Z (up)
+  })
+})
+
+describe('translateMesh', () => {
+  it('shifts every vertex and leaves the triangles untouched', () => {
+    const src = heightmapMesh(new Float32Array(9).fill(2), 3, 3, 1)
+    const b0 = meshBounds(src)
+    const m = translateMesh(src, 10, -5, 1)
+    const b1 = meshBounds(m)
+    expect(b1.min).toEqual([b0.min[0] + 10, b0.min[1] - 5, b0.min[2] + 1])
+    expect(b1.max).toEqual([b0.max[0] + 10, b0.max[1] - 5, b0.max[2] + 1])
+    expect(Array.from(m.triangles)).toEqual(Array.from(src.triangles))
+    expect(checkManifold(m).bad).toBe(0)
+  })
+})
+
+describe('concatMeshes', () => {
+  it('fuses disjoint closed solids into one multi-shell mesh that stays edge-paired', () => {
+    // two separate watertight boxes (one shifted clear of the other)
+    const a = heightmapMesh(new Float32Array(4).fill(2), 2, 2, 1) // 1×1×2 box, vol 2
+    const b = translateMesh(heightmapMesh(new Float32Array(4).fill(3), 2, 2, 1), 10, 0, 0) // vol 3
+    const m = concatMeshes([a, b])
+    // lengths sum, and the second shell's indices were offset by the first shell's vertex count
+    expect(m.positions.length).toBe(a.positions.length + b.positions.length)
+    expect(m.triangles.length).toBe(a.triangles.length + b.triangles.length)
+    expect(Math.max(...m.triangles)).toBe(m.positions.length / 3 - 1)
+    const c = checkManifold(m)
+    expect(c.bad).toBe(0) // each shell's edges still pair within itself → manifold
+    expect(c.volume).toBeCloseTo(checkManifold(a).volume + checkManifold(b).volume, 5)
   })
 })
 

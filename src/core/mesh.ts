@@ -442,6 +442,81 @@ export function heightmapMesh(
   return { positions: pos.done(), triangles: tri.done() }
 }
 
+/**
+ * Which flat dimension stands up: 'landscape' keeps the image width on the bed (the longer edge when
+ * width ≥ height); 'portrait' puts the image height on the bed. Either way the relief depth lies flat
+ * (bed-X) and the shorter dimension rises in +Z — so the panel sits on its LONGER edge.
+ */
+export type StandOrientation = 'landscape' | 'portrait'
+
+/**
+ * Stand a flat panel (authored in the first octant: X=image width, Y=image height, Z=relief depth,
+ * bottom at z=0) up on edge. Both mappings are PROPER rotations (det = +1), so winding — and the
+ * signed volume, and the un-mirrored image — are preserved; `triangles` is copied verbatim.
+ *
+ *  - landscape: (x,y,z) → (z, x, y)      width → bed-Y, height → up-Z, depth → bed-X
+ *  - portrait:  (x,y,z) → (z, y, W−x)    height → bed-Y, width → up-Z, depth → bed-X
+ *
+ * A bare axis swap (e.g. (z,y,x)) would be a reflection (det = −1) — closed and edge-paired, so
+ * checkManifold's edge test cannot see it, but it prints the panel inside-out and mirrors the image.
+ * The portrait map negates one axis (then re-grounds by +W) to stay a rotation. Result min corner is
+ * at the origin on every axis.
+ */
+export function standUpMesh(m: Mesh, orientation: StandOrientation, widthMm: number): Mesh {
+  const src = m.positions
+  const out = new Float32Array(src.length)
+  for (let i = 0; i < src.length; i += 3) {
+    const x = src[i],
+      y = src[i + 1],
+      z = src[i + 2]
+    if (orientation === 'landscape') {
+      out[i] = z
+      out[i + 1] = x
+      out[i + 2] = y
+    } else {
+      out[i] = z
+      out[i + 1] = y
+      out[i + 2] = widthMm - x
+    }
+  }
+  return { positions: out, triangles: m.triangles.slice() }
+}
+
+/** Translate every vertex by (dx,dy,dz); triangles unchanged. */
+export function translateMesh(m: Mesh, dx: number, dy: number, dz: number): Mesh {
+  const src = m.positions
+  const out = new Float32Array(src.length)
+  for (let i = 0; i < src.length; i += 3) {
+    out[i] = src[i] + dx
+    out[i + 1] = src[i + 1] + dy
+    out[i + 2] = src[i + 2] + dz
+  }
+  return { positions: out, triangles: m.triangles.slice() }
+}
+
+/**
+ * Concatenate meshes into one multi-shell mesh: positions appended, each mesh's triangle indices
+ * shifted by the running vertex count. The shells stay disjoint closed solids (every edge still pairs
+ * within its own shell), so the result is a single object a slicer treats as one printable unit — used
+ * by the plain-geometry writer to honor grouping (e.g. a border-held floating litho surface). A
+ * single-mesh input is returned as a plain copy.
+ */
+export function concatMeshes(meshes: Mesh[]): Mesh {
+  const positions = new Float32Array(meshes.reduce((a, m) => a + m.positions.length, 0))
+  const triangles = new Uint32Array(meshes.reduce((a, m) => a + m.triangles.length, 0))
+  let po = 0,
+    to = 0,
+    vbase = 0
+  for (const m of meshes) {
+    positions.set(m.positions, po)
+    for (let i = 0; i < m.triangles.length; i++) triangles[to + i] = m.triangles[i] + vbase
+    po += m.positions.length
+    to += m.triangles.length
+    vbase += m.positions.length / 3
+  }
+  return { positions, triangles }
+}
+
 /** Check that every directed edge appears once and its reverse once (closed, oriented 2-manifold). */
 export function checkManifold(m: Mesh): { ok: boolean; bad: number; volume: number } {
   const t = m.triangles,

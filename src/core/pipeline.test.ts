@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 
-import { maxNbrStep } from '@/test/helpers'
+import { maxNbrStep, meshBounds } from '@/test/helpers'
 
 import { defaultSettings, LITHO_MAX_SLOPE_DEG } from './defaults'
 import { applyCornerAlpha, gridFor } from './image'
@@ -11,15 +11,24 @@ import {
   buildBorderMesh,
   buildLithophaneMesh,
   buildMesh,
+  buildVerticalAssembly,
   exportFilaments,
   grayRGBA,
   heightsFor,
   insetRoundedMask,
   lithophanePitch,
+  placeScaffold,
   process,
   simulatedRGBA,
   stepWedge,
 } from './pipeline'
+import {
+  SCAFFOLD_DEPTH_MM,
+  SCAFFOLD_LB,
+  SCAFFOLD_X_HALF,
+  SCAFFOLD_Y_HALF,
+  SCAFFOLD_Z_HALF,
+} from './scaffoldTemplate'
 import { DEFAULT_LITHOPHANE_TEMPLATE, DEFAULT_TEMPLATE } from './template'
 import { write3mf } from './threemf'
 import { lithophaneLevelCount, lithophaneRange, planTones, type TonePlan } from './tones'
@@ -164,7 +173,7 @@ describe('end to end', () => {
     // 0.16 differs from the lithophane template's own 0.12, so the layer_height assertion below
     // genuinely pins the "force our layer height" override rather than matching the template value.
     s.print.layerMm = 0.16
-    s.lithophane = { color: '#F0F0F0', minMm: 0.2, maxMm: 3.2, border: 0 }
+    s.lithophane = { color: '#F0F0F0', minMm: 0.2, maxMm: 3.2, border: 0, vertical: false }
     const g = gridFor(200, 150, s.print.heightIn * 25.4, 0.2)
     const data = new Uint8Array(g.cols * g.rows)
     for (let y = 0; y < g.rows; y++)
@@ -212,7 +221,7 @@ describe('end to end', () => {
     const s = defaultSettings()
     s.mode = 'lithophane'
     s.print.heightIn = 1
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2 }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2, vertical: false }
     const g = gridFor(200, 150, s.print.heightIn * 25.4, 0.2)
     const data = new Uint8Array(g.cols * g.rows)
     for (let y = 0; y < g.rows; y++)
@@ -316,7 +325,8 @@ describe('end to end', () => {
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     expect(files['Metadata/project_settings.config']).toBeDefined()
 
-    // plain geometry doesn't honor grouping — it still emits both objects + a build item each
+    // plain geometry honors grouping too — it MERGES the grouped meshes into one multi-shell object
+    // (one build item), so the two triangle sets are fused into a single object that reaches the bed.
     const plain = unzipSync(
       write3mf({
         mesh,
@@ -331,14 +341,18 @@ describe('end to end', () => {
       }),
     )
     const plainModel = strFromU8(plain['3D/3dmodel.model'])
-    expect((plainModel.match(/<object /g) ?? []).length).toBe(2)
-    expect((plainModel.match(/<item /g) ?? []).length).toBe(2)
+    expect((plainModel.match(/<object /g) ?? []).length).toBe(1)
+    expect((plainModel.match(/<item /g) ?? []).length).toBe(1)
+    // the single object carries both meshes' triangles (litho + frame merged)
+    expect((plainModel.match(/<triangle /g) ?? []).length).toBe(
+      (mesh.triangles.length + border.triangles.length) / 3,
+    )
   })
 
   it('lithophane border follows the corner radius when one is set', () => {
     const base = defaultSettings()
     base.mode = 'lithophane'
-    base.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2 }
+    base.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2, vertical: false }
     const g = gridFor(200, 150, 25.4, 0.2)
     const square = buildBorderMesh(
       g.cols,
@@ -390,7 +404,7 @@ describe('end to end', () => {
     // cornerRadius is contractually 0–10; push far past it so cornerMask's radius clamp is what keeps
     // the rounded interior non-empty (not the rectangular size guard) — the frame must stay a true ring.
     s.print = { ...s.print, cornerRadius: 100 }
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2 }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 2, vertical: false }
     const g = gridFor(200, 150, 25.4, 0.2)
     const border = buildBorderMesh(g.cols, g.rows, s, g.mmPerPx)!
     expect(border).not.toBeNull()
@@ -411,7 +425,7 @@ describe('end to end', () => {
   it('lithophane border: off → no frame, and single-object output is byte-identical', () => {
     const s = defaultSettings()
     s.mode = 'lithophane'
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0 }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0, vertical: false }
     const g = gridFor(200, 150, 25.4, 0.2)
     expect(borderRingCells(g.cols, g.rows, g.mmPerPx, s)).toBe(0)
     expect(buildBorderMesh(g.cols, g.rows, s, g.mmPerPx)).toBeNull()
@@ -458,7 +472,7 @@ describe('end to end', () => {
   it('slope-limits the lithophane surface, and only the lithophane surface', () => {
     const s = defaultSettings()
     s.print.heightIn = 1
-    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0 }
+    s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0, vertical: false }
     const g = gridFor(120, 90, s.print.heightIn * 25.4, 0.2)
     // a hard black/white cliff down the middle — the worst case for near-vertical relief walls
     const data = new Uint8Array(g.cols * g.rows)
@@ -535,5 +549,336 @@ describe('pipeline rasterizers & helpers', () => {
     const { mesh, pinches } = buildMesh(tones, cols, rows, plan, 0.1, 15)
     expect(pinches).toBeGreaterThanOrEqual(0)
     expect(checkManifold(mesh).ok).toBe(true)
+  })
+})
+
+describe('vertical lithophane assembly', () => {
+  const litho = (sw: number, sh: number) => {
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true }
+    // A realistic size (~100 mm) at a coarse pitch — the scaffold is a fixed 45 mm deep along the
+    // width, so a real-sized panel keeps the two corner scaffolds within [0, width]; the coarse pitch
+    // keeps the panel triangle count small (the scaffold geometry is pitch-independent).
+    const g = gridFor(sw, sh, 100, 1)
+    // Black fill → the panel reaches the full maxMm thickness, so its front face sits exactly at the
+    // reserved slab depth (lets the depth-bound assertions be exact rather than image-dependent).
+    const data = new Uint8Array(g.cols * g.rows).fill(0)
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    return { s, g, a: buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx) }
+  }
+  it('builds a watertight panel and two scaffolds, each a separate manifold solid', () => {
+    const { a } = litho(200, 150)
+    expect(a.border).toBeNull() // border off by default; no separate margin object either
+    expect(a.scaffolds).toHaveLength(2)
+    for (const m of [a.panel, ...a.scaffolds]) {
+      const c = checkManifold(m)
+      expect(c.bad).toBe(0)
+      // positive signed volume → wound outward (a reflected/inside-out part would go negative)
+      expect(c.volume).toBeGreaterThan(0)
+    }
+  })
+
+  it('scaffolds: behind the panel, full lithophane height, welded to the two back corner edges', () => {
+    const { g, a } = litho(200, 150)
+    const W = (g.cols - 1) * g.mmPerPx
+    const Hh = (g.rows - 1) * g.mmPerPx
+    const Wb = Math.max(W, Hh)
+    const Hb = Math.min(W, Hh) // the standing height the scaffolds must match
+    const [left, right] = a.scaffolds.map((m) => meshBounds(m))
+    // reach from the bed back plane (Xs=SCAFFOLD_DEPTH_MM, flush with the panel back) out to Xs=0
+    expect(left.max[0]).toBeCloseTo(SCAFFOLD_DEPTH_MM, 4)
+    expect(left.min[0]).toBeCloseTo(0, 4)
+    expect(right.max[0]).toBeCloseTo(SCAFFOLD_DEPTH_MM, 4)
+    // full height: grounded at z=0, top at the lithophane height Hb
+    expect(left.min[2]).toBeCloseTo(0, 4)
+    expect(left.max[2]).toBeCloseTo(Hb, 4)
+    expect(right.max[2]).toBeCloseTo(Hb, 4)
+    // welded to the two back corner edges by width: left's contact edge at Ys=0, right's at Ys=Wb
+    expect(left.min[1]).toBeCloseTo(0, 4)
+    expect(right.max[1]).toBeCloseTo(Wb, 4)
+  })
+
+  it('stands a landscape image on its longer edge, whole assembly grounded in the first octant', () => {
+    const { g, a } = litho(200, 150) // wider than tall ⇒ width is the longer edge
+    const W = (g.cols - 1) * g.mmPerPx
+    const Hh = (g.rows - 1) * g.mmPerPx
+    const Wb = Math.max(W, Hh)
+    const Hb = Math.min(W, Hh)
+    // [scaffold depth + deepest relief, width]; black fill → the panel reaches maxMm (Float32, so ~1e-4)
+    expect(a.sizeMm[0]).toBeCloseTo(SCAFFOLD_DEPTH_MM + 3.2, 4)
+    expect(a.sizeMm[1]).toBeCloseTo(Wb, 6)
+
+    const all = meshBounds(a.panel, ...a.scaffolds)
+    // first octant, grounded at z=0 (Float32 positions, so compare at ~1e-4)
+    for (const k of [0, 1, 2]) expect(all.min[k]).toBeCloseTo(0, 4)
+    expect(all.max[0]).toBeCloseTo(a.sizeMm[0], 4)
+    expect(all.max[1]).toBeCloseTo(a.sizeMm[1], 4)
+    expect(all.max[2]).toBeCloseTo(Hb, 4) // up-height = the shorter edge
+    // longer edge is on the bed: the bed-Y span exceeds the vertical span
+    expect(a.sizeMm[1]).toBeGreaterThan(all.max[2])
+
+    // panel sits on the bed; its flat back is flush with the scaffold weld plane at Xs=SCAFFOLD_DEPTH_MM
+    const pb = meshBounds(a.panel)
+    expect(pb.min[2]).toBeCloseTo(0, 4)
+    expect(pb.min[0]).toBeCloseTo(SCAFFOLD_DEPTH_MM, 4)
+  })
+
+  it('stands a portrait image on its longer edge too (image rotated so the long side is down)', () => {
+    const { g, a } = litho(150, 200) // taller than wide ⇒ height is the longer edge
+    const W = (g.cols - 1) * g.mmPerPx
+    const Hh = (g.rows - 1) * g.mmPerPx
+    expect(Hh).toBeGreaterThan(W) // confirm the fixture really is portrait
+    const all = meshBounds(a.panel, ...a.scaffolds)
+    // the LONGER dimension (height) lands on the bed-Y; the shorter (width) rises in Z
+    expect(a.sizeMm[1]).toBeCloseTo(Math.max(W, Hh), 6)
+    expect(all.max[2]).toBeCloseTo(Math.min(W, Hh), 4) // Float32 bounds
+    expect(a.sizeMm[1]).toBeGreaterThan(all.max[2])
+  })
+
+  it('placeScaffold reproduces the sample shape exactly at the native height', () => {
+    const nativeH = 2 * SCAFFOLD_Z_HALF // 108 mm — the height the template was authored at
+    const placed = placeScaffold(SCAFFOLD_LB, SCAFFOLD_Y_HALF, nativeH)
+    expect(checkManifold(placed).bad).toBe(0)
+    // at the native height the placement is provably a PURE TRANSLATION of the template
+    // (+X_HALF, +Y_HALF, +Z_HALF) — assert every vertex matches, so "exactly" is literal.
+    expect(placed.positions.length).toBe(SCAFFOLD_LB.positions.length)
+    expect(Array.from(placed.triangles)).toEqual(Array.from(SCAFFOLD_LB.triangles))
+    const off = [SCAFFOLD_X_HALF, SCAFFOLD_Y_HALF, SCAFFOLD_Z_HALF]
+    for (let i = 0; i < placed.positions.length; i++)
+      expect(placed.positions[i]).toBeCloseTo(SCAFFOLD_LB.positions[i] + off[i % 3], 4)
+  })
+
+  it('placeScaffold sets height by moving the top cap, keeping the foot grounded and manifold', () => {
+    for (const h of [60, 200]) {
+      const m = placeScaffold(SCAFFOLD_LB, 0, h)
+      const c = checkManifold(m)
+      expect(c.bad).toBe(0) // monotonic z-remap preserves edge pairing
+      expect(c.volume).toBeGreaterThan(0) // ...and orientation (no reflection)
+      const b = meshBounds(m)
+      expect(b.min[2]).toBeCloseTo(0, 4) // foot stays on the bed
+      expect(b.max[2]).toBeCloseTo(h, 4) // top cap at the requested height
+    }
+  })
+
+  it('keeps a tiny narrow/short panel in the first octant with a clamped scaffold height', () => {
+    // a panel narrower than the scaffold Y-depth (2·Y_HALF=45) AND shorter than the height floor
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true }
+    const g = gridFor(20, 30, 20, 1) // ~20 mm portrait → Wb≈19 (<45), Hb≈12 (<20)
+    const data = new Uint8Array(g.cols * g.rows)
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    const a = buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    const parts = [a.panel, ...a.scaffolds]
+    // still a valid, first-octant, manifold assembly whose sizeMm matches the true footprint
+    for (const m of parts) {
+      const c = checkManifold(m)
+      expect(c.bad).toBe(0)
+      expect(c.volume).toBeGreaterThan(0) // height clamp kept the strut from folding (no reflection)
+    }
+    const all = meshBounds(...parts)
+    for (const k of [0, 1, 2]) expect(all.min[k]).toBeCloseTo(0, 4)
+    expect(all.max[1]).toBeCloseTo(a.sizeMm[1], 4)
+    // scaffold height floored above the panel's own (short) standing height = the shorter edge
+    const Hb = Math.min((g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx)
+    expect(meshBounds(a.scaffolds[0]).max[2]).toBeGreaterThan(Hb)
+  })
+
+  it('border: the litho surface is centered in the border (floats at the border width), border grounded', () => {
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true, border: 2 }
+    const g = gridFor(200, 150, 100, 1) // realistic size (pitch 1 → border inset = exactly 2 mm)
+    const data = new Uint8Array(g.cols * g.rows) // black → full thickness
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    const a = buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    expect(a.border).not.toBeNull()
+    const panelB = meshBounds(a.panel)
+    const borderB = meshBounds(a.border!)
+    // the border frame reaches the bed; the litho surface is lifted (its bottom at ≈ the border width)
+    expect(borderB.min[2]).toBeCloseTo(0, 4)
+    expect(panelB.min[2]).toBeCloseTo(s.lithophane.border, 1)
+    // centered: the top gap equals the bottom gap inside the border's full height
+    expect(borderB.max[2] - panelB.max[2]).toBeCloseTo(panelB.min[2] - borderB.min[2], 1)
+  })
+
+  it('border export: litho + border GROUPED into one object (2 parts) so the floating surface is held', () => {
+    // mirror the handler: panel + border + 2 scaffolds, grouping [litho,border] as one object.
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true, border: 2 }
+    const g = gridFor(200, 150, 100, 1)
+    const data = new Uint8Array(g.cols * g.rows)
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    const a = buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    const files = unzipSync(
+      write3mf({
+        mesh: a.panel,
+        title: 'V',
+        plan: p.plan,
+        filaments: exportFilaments(s),
+        print: s.print,
+        template: DEFAULT_LITHOPHANE_TEMPLATE,
+        sizeMm: a.sizeMm,
+        extras: [
+          { mesh: a.border!, name: 'V (border)' },
+          { mesh: a.scaffolds[0], name: 'V (left scaffold)' },
+          { mesh: a.scaffolds[1], name: 'V (right scaffold)' },
+        ],
+        groups: [[0, 1], [2], [3]],
+      }),
+    )
+    const object = strFromU8(files['3D/Objects/object_1.model'])
+    const wrapper = strFromU8(files['3D/3dmodel.model'])
+    const model = strFromU8(files['Metadata/model_settings.config'])
+    // 4 geometry objects (litho, border, 2 scaffolds), but 3 slicer objects (3 build items)
+    expect((object.match(/<object /g) ?? []).length).toBe(4)
+    expect((wrapper.match(/<item /g) ?? []).length).toBe(3)
+    expect((wrapper.match(/<object /g) ?? []).length).toBe(3) // 3 wrapper objects
+    // the first wrapper object groups exactly the litho (geometry objectid 1) + border (2)
+    const firstObj = wrapper.slice(wrapper.indexOf('<object '), wrapper.indexOf('</object>'))
+    expect((firstObj.match(/<component /g) ?? []).length).toBe(2)
+    expect(firstObj).toContain('objectid="1"') // litho
+    expect(firstObj).toContain('objectid="2"') // border
+    // model_settings: 3 objects, 4 parts total (the grouped object's 2 + 1 each for the scaffolds, which
+    // the per-object part count below pins), one model_instance per object
+    expect((model.match(/<object /g) ?? []).length).toBe(3)
+    expect((model.match(/<part /g) ?? []).length).toBe(4)
+    // the first model object carries 2 parts (litho+border); the drop-regression would make it 1
+    const firstModelObj = model.slice(model.indexOf('<object '), model.indexOf('</object>'))
+    expect((firstModelObj.match(/<part /g) ?? []).length).toBe(2)
+    expect((model.match(/<model_instance>/g) ?? []).length).toBe(3)
+    // every p:UUID still unique across the package, and the Bambu loader rules hold
+    const uuids = [object, wrapper]
+      .flatMap((xml) => xml.match(/p:UUID="([^"]+)"/g) ?? [])
+      .map((m) => m.slice(8, -1))
+    expect(new Set(uuids).size).toBe(uuids.length)
+    expect(wrapper).toContain(`name="Application">${DEFAULT_LITHOPHANE_TEMPLATE.application}<`)
+    expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
+    expect(files['Metadata/project_settings.config']).toBeDefined()
+  })
+
+  it('exports a 3-object Bambu plate (panel + 2 scaffolds) that obeys the loader rules', () => {
+    const { s, a } = litho(200, 150)
+    const extras = [
+      { mesh: a.scaffolds[0], name: 'V (left scaffold)' },
+      { mesh: a.scaffolds[1], name: 'V (right scaffold)' },
+    ]
+    const files = unzipSync(
+      write3mf({
+        mesh: a.panel,
+        title: 'V',
+        plan: process({ w: 4, h: 4, data: new Uint8Array(16).fill(128) }, s, 0.2).plan,
+        filaments: exportFilaments(s),
+        print: s.print,
+        template: DEFAULT_LITHOPHANE_TEMPLATE,
+        sizeMm: a.sizeMm,
+        extras,
+      }),
+    )
+    const object = strFromU8(files['3D/Objects/object_1.model'])
+    const wrapper = strFromU8(files['3D/3dmodel.model'])
+    const model = strFromU8(files['Metadata/model_settings.config'])
+    expect((object.match(/<object /g) ?? []).length).toBe(3)
+    const items = wrapper.match(/<item [^>]*>/g) ?? []
+    expect(items.length).toBe(3)
+    // every object shares the ONE centering transform (all authored in one world frame)
+    const txOf = (item: string) => item.match(/transform="([^"]*)"/)![1]
+    expect(new Set(items.map(txOf)).size).toBe(1)
+    expect((model.match(/<model_instance>/g) ?? []).length).toBe(3)
+    expect((model.match(/<assemble_item /g) ?? []).length).toBe(3)
+    // the part matrices are identity (geometry is pre-positioned, not placed by a matrix)
+    const matrices = model.match(/key="matrix" value="([^"]*)"/g) ?? []
+    expect(matrices).toHaveLength(3) // one per object — guard against a vacuous loop below
+    for (const m of matrices) expect(m).toContain('1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1')
+    // every p:UUID unique across the package
+    const uuids = [object, wrapper]
+      .flatMap((xml) => xml.match(/p:UUID="([^"]+)"/g) ?? [])
+      .map((m) => m.slice(8, -1))
+    expect(new Set(uuids).size).toBe(uuids.length)
+    // one material, and the three Bambu loader rules
+    expect(exportFilaments(s)).toHaveLength(1)
+    expect(wrapper).toContain(`name="Application">${DEFAULT_LITHOPHANE_TEMPLATE.application}<`)
+    expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
+    expect(files['Metadata/project_settings.config']).toBeDefined()
+  })
+
+  it('reserves only the real panel thickness in X when no border (centered, not over-reserved)', () => {
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true }
+    const g = gridFor(200, 150, 100, 1)
+    // White → the thinnest point (minMm), so the whole panel is well under maxMm — the slab must not be
+    // reserved at the full maxMm or the plate off-centers in X.
+    const data = new Uint8Array(g.cols * g.rows).fill(255)
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    const a = buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    const all = meshBounds(a.panel, ...a.scaffolds)
+    // X depth is the true extent (panel's own max), strictly below the full maxMm slab
+    expect(a.sizeMm[0]).toBeLessThan(SCAFFOLD_DEPTH_MM + s.lithophane.maxMm)
+    expect(a.sizeMm[0]).toBeCloseTo(all.max[0], 4) // sizeMm matches the real footprint → centered
+    expect(all.max[0]).toBeGreaterThan(SCAFFOLD_DEPTH_MM) // the panel does stick out past the scaffolds
+  })
+
+  it('plain export of a bordered vertical litho MERGES litho+border into one grounded object', () => {
+    // The inset litho surface floats ~border-width above the bed; plain geometry must still fuse it to
+    // the full-height frame (one multi-shell object) so a generic slicer can't drop the floating part.
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true, border: 2 }
+    const g = gridFor(200, 150, 100, 1)
+    const data = new Uint8Array(g.cols * g.rows)
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    const a = buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    const plain = unzipSync(
+      write3mf({
+        mesh: a.panel,
+        title: 'V',
+        plan: p.plan,
+        filaments: exportFilaments(s),
+        print: s.print,
+        template: null, // plain geometry
+        sizeMm: a.sizeMm,
+        extras: [
+          { mesh: a.border!, name: 'V (border)' },
+          { mesh: a.scaffolds[0], name: 'V (left scaffold)' },
+          { mesh: a.scaffolds[1], name: 'V (right scaffold)' },
+        ],
+        groups: [[0, 1], [2], [3]],
+      }),
+    )
+    const model = strFromU8(plain['3D/3dmodel.model'])
+    // 3 objects (merged litho+border, + 2 scaffolds), 3 build items — not 4 separate objects
+    expect((model.match(/<object /g) ?? []).length).toBe(3)
+    expect((model.match(/<item /g) ?? []).length).toBe(3)
+    // all four triangle sets are present (the merge kept the litho AND the border geometry)
+    const total =
+      (a.panel.triangles.length +
+        a.border!.triangles.length +
+        a.scaffolds[0].triangles.length +
+        a.scaffolds[1].triangles.length) /
+      3
+    expect((model.match(/<triangle /g) ?? []).length).toBe(total)
+  })
+
+  it('write3mf rejects a groups list that does not cover each mesh exactly once', () => {
+    const { s, a } = litho(200, 150)
+    const common = {
+      mesh: a.panel,
+      title: 'V',
+      plan: process({ w: 4, h: 4, data: new Uint8Array(16).fill(128) }, s, 0.2).plan,
+      filaments: exportFilaments(s),
+      print: s.print,
+      template: DEFAULT_LITHOPHANE_TEMPLATE,
+      sizeMm: a.sizeMm,
+      extras: [{ mesh: a.scaffolds[0], name: 'V (left scaffold)' }], // 2 meshes total (indices 0,1)
+    }
+    expect(() => write3mf({ ...common, groups: [[0]] })).toThrow(/each of the 2 meshes/) // orphans mesh 1
+    expect(() => write3mf({ ...common, groups: [[0, 0, 1]] })).toThrow(/exactly once/) // repeats mesh 0
+    expect(() => write3mf({ ...common, groups: [[0, 2]] })).toThrow(/exactly once/) // index 2 out of range
+    expect(() => write3mf({ ...common, groups: [[0, 1], []] })).toThrow(/exactly once/) // empty group
+    // the well-formed grouping writes fine
+    expect(() => write3mf({ ...common, groups: [[0, 1]] })).not.toThrow()
   })
 })

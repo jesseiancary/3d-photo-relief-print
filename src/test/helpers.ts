@@ -2,6 +2,23 @@ import { FILAMENT_PRESETS } from '@/core/defaults'
 import type { Gray } from '@/core/image'
 import type { Filament } from '@/core/types'
 
+/** Axis-aligned [min, max] bounds over one or more meshes' xyz positions, for orientation/placement
+ * assertions. Variadic so a single mesh or a whole assembly reads the same. */
+export function meshBounds(...meshes: { positions: Float32Array }[]): {
+  min: [number, number, number]
+  max: [number, number, number]
+} {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity]
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
+  for (const m of meshes)
+    for (let i = 0; i < m.positions.length; i += 3)
+      for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], m.positions[i + k])
+        max[k] = Math.max(max[k], m.positions[i + k])
+      }
+  return { min, max }
+}
+
 /**
  * Shared deterministic test fixtures. These were previously duplicated inside each
  * core spec; collected here so new tests reuse one source of truth. The RNG and

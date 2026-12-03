@@ -1,6 +1,7 @@
 import { Hint } from '@/components/Hint'
 import { NumberField } from '@/components/NumberField'
 import { Section } from '@/components/Section'
+import { Segmented } from '@/components/Segmented'
 import { Slider } from '@/components/Slider'
 import { BORDER_MAX_MM, NOZZLE_OPTIONS } from '@/core/defaults'
 import type { LithophaneSettings, PrintSettings } from '@/core/types'
@@ -113,6 +114,27 @@ export function PrintGeometrySection({
           />
         )}
       </div>
+      {litho && (
+        <>
+          <Segmented
+            label="Orientation"
+            value={lithophane.vertical ? 'vertical' : 'flat'}
+            options={[
+              { value: 'flat', label: 'Flat' },
+              { value: 'vertical', label: 'Vertical' },
+            ]}
+            onChange={(v) => onLithophaneChange({ vertical: v === 'vertical' })}
+          />
+          {lithophane.vertical ? (
+            <Hint>
+              The panel stands on its longer edge with two back braces (separate objects) that hold
+              it steady as it prints.
+            </Hint>
+          ) : (
+            <Hint>The panel prints lying face-up on the bed - the simplest option, no braces.</Hint>
+          )}
+        </>
+      )}
       <Slider
         id="corner-radius"
         label="Corner Radius"

@@ -158,6 +158,8 @@ export const settingsSchema = z.object({
       // Frame width in mm (0 = none). Defaulted so a partial body that omits the field validates
       // (matching the tolerant read path through mergeSettings) instead of hard-failing.
       border: z.number().int().min(0).max(BORDER_MAX_MM).default(0),
+      // Same backfill rationale for the vertical-print toggle (added after border).
+      vertical: z.boolean().default(false),
     })
     // Reject an inverted/degenerate range at the boundary; a min ≥ max yields a toneless lithophane.
     .refine((l) => l.minMm < l.maxMm, 'min thickness must be less than max thickness'),

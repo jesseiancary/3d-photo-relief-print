@@ -9,7 +9,7 @@
 import { strToU8, Zip, ZipDeflate } from 'fflate'
 
 import { DEFAULT_BED_MM } from './defaults'
-import type { Mesh } from './mesh'
+import { concatMeshes, type Mesh } from './mesh'
 import { projectConfigFor, type SlicerTemplate } from './template'
 import type { TonePlan } from './tones'
 import type { Filament, PrintSettings } from './types'
@@ -121,17 +121,30 @@ function* objectsModel(meshes: Mesh[]): Generator<string> {
   yield ' </resources>\n</model>\n'
 }
 
-/** plain core-spec 3dmodel.model: inline meshes + one build item each, no slicer metadata. */
-function* plainChunks(meshes: Mesh[], names: string[], title: string): Generator<string> {
+/**
+ * plain core-spec 3dmodel.model: one object + build item per GROUP, no slicer metadata. A multi-mesh
+ * group is merged into a single multi-shell object (concatMeshes) so a grouped unit stays one object
+ * reaching the bed — the plain analog of the template path's component parts. Generic slicers don't all
+ * honor the production-extension components/assembly, so merging is the portable way to keep a grouped
+ * (e.g. border-held, floating) surface fused to its frame. Default one-mesh-per-group ⇒ unchanged bytes.
+ */
+function* plainChunks(
+  meshes: Mesh[],
+  names: string[],
+  title: string,
+  groups: number[][],
+): Generator<string> {
   yield `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n <metadata name="Title">${esc(title)}</metadata>\n <metadata name="Application">Photo Relief</metadata>\n <resources>\n`
-  for (let i = 0; i < meshes.length; i++) {
+  for (let g = 0; g < groups.length; g++) {
+    const group = groups[g]
+    const mesh = group.length === 1 ? meshes[group[0]] : concatMeshes(group.map((i) => meshes[i]))
     yield* verticesAndTriangles(
-      meshes[i],
-      `  <object id="${i + 1}" name="${esc(names[i])}" type="model">\n   <mesh>\n    <vertices>\n`,
+      mesh,
+      `  <object id="${g + 1}" name="${esc(names[group[0]])}" type="model">\n   <mesh>\n    <vertices>\n`,
       '    </triangles>\n   </mesh>\n  </object>\n',
     )
   }
-  const items = meshes.map((_, i) => `  <item objectid="${i + 1}"/>`).join('\n')
+  const items = groups.map((_, g) => `  <item objectid="${g + 1}"/>`).join('\n')
   yield ` </resources>\n <build>\n${items}\n </build>\n</model>\n`
 }
 
@@ -323,8 +336,9 @@ export interface ThreeMfInput {
    * How to group the objects (main + extras, indexed 0..N-1) into slicer OBJECTS. Each inner array is one
    * object; a group of >1 index becomes a single object with those meshes as PARTS (components sharing one
    * build item) — the slicer treats them as a unit (e.g. a lithophane and its frame assembled together).
-   * Omitted ⇒ every mesh is its own object (byte-identical to before). Only the slicer-project (template)
-   * path honors grouping; plain geometry always writes separate objects.
+   * Omitted ⇒ every mesh is its own object (byte-identical to before). The template path writes a group
+   * as component parts; the plain path merges a group into one multi-shell object (no components). Must
+   * reference each mesh index exactly once (validated in write3mf).
    */
   groups?: number[][]
   /** object/part name for the main mesh; defaults to `title`. (The file Title metadata always uses `title`.) */
@@ -359,6 +373,21 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
   // authored in the same world coordinates, so one transform keeps every object registered.
   const meshes = [inp.mesh, ...(inp.extras?.map((e) => e.mesh) ?? [])]
   const names = [inp.mainName ?? inp.title, ...(inp.extras?.map((e) => e.name) ?? [])]
+  // How objects group into slicer objects (see ThreeMfInput.groups); default = each mesh on its own.
+  // Both the template and plain paths honor it, so it's resolved here. Guard that it covers every mesh
+  // exactly once — an omitted index orphans a geometry object; a repeated one double-references it —
+  // since a malformed grouping would otherwise write without error and surface as a wrong plate.
+  const groups = inp.groups ?? meshes.map((_, i) => [i])
+  const flat = groups.flat()
+  if (
+    flat.length !== meshes.length ||
+    new Set(flat).size !== meshes.length ||
+    flat.some((i) => i < 0 || i >= meshes.length) ||
+    groups.some((g) => g.length === 0) // an empty group → an object with no parts (names[undefined])
+  )
+    throw new Error(
+      `write3mf: groups must reference each of the ${meshes.length} meshes exactly once`,
+    )
   const total = meshes.reduce((a, m) => a + m.positions.length / 3 + m.triangles.length / 3, 0)
 
   return collect((zip) => {
@@ -383,7 +412,7 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
     addSmall('_rels/.rels', RELS)
 
     if (!inp.template) {
-      stream('3D/3dmodel.model', plainChunks(meshes, names, inp.title))
+      stream('3D/3dmodel.model', plainChunks(meshes, names, inp.title, groups))
       addSmall(
         'swap-instructions.txt',
         swapInstructions(inp.title, inp.plan, inp.filaments, inp.print, inp.sizeMm),
@@ -398,9 +427,6 @@ export function write3mf(inp: ThreeMfInput, onProgress?: (f: number) => void): U
     const tx = bedCenter - inp.sizeMm[0] / 2,
       ty = bedCenter - inp.sizeMm[1] / 2
     const transform = `1 0 0 0 1 0 0 0 1 ${num(tx)} ${num(ty)} 0`
-    // How objects group into slicer objects (see ThreeMfInput.groups); default = each mesh on its own.
-    // Only the slicer-project path honors grouping — plainChunks ignores it — so it's scoped here.
-    const groups = inp.groups ?? meshes.map((_, i) => [i])
     addSmall(
       '3D/3dmodel.model',
       wrapperModel(meshes.length, groups, inp.title, inp.template.application, transform),

@@ -142,6 +142,13 @@ describe('settingsSchema', () => {
     const parsed = settingsSchema.parse({ ...s, lithophane: lithoNoBorder })
     expect(parsed.lithophane.border).toBe(0)
   })
+
+  it('backfills a missing lithophane.vertical (pre-field client bodies default to false)', () => {
+    const s = defaultSettings()
+    const { vertical: _drop, ...lithoNoVertical } = s.lithophane
+    const parsed = settingsSchema.parse({ ...s, lithophane: lithoNoVertical })
+    expect(parsed.lithophane.vertical).toBe(false)
+  })
 })
 
 describe('projectCreateSchema', () => {
