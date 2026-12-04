@@ -106,8 +106,8 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
       if (req.kind === 'preview') {
         if (!source) return
         const rect = cropRect(source, s.crop)
-        const full = gridFor(rect.sw, rect.sh, heightMm, pitch)
-        const g = gridFor(rect.sw, rect.sh, heightMm, pitch, PREVIEW_ROWS)
+        const full = gridFor(rect.sw, rect.sh, heightMm, pitch, Infinity, litho)
+        const g = gridFor(rect.sw, rect.sh, heightMm, pitch, PREVIEW_ROWS, litho)
         const src = grayAt(g.cols, g.rows, rect)
         const p = process(src, s, g.mmPerPx)
         const hist = histogram(src)
@@ -146,16 +146,16 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
             sim[j + 3] = 255
           }
         }
-        // Lithophane's heightmap samples are grid vertices, so its footprint is one pitch smaller than
-        // the cell-based relief grid — report that so the preview size matches the exported model.
+        // gridFor already returns the true footprint for each mesh type (vertex-spanned for lithophane,
+        // cell-spanned for relief), so the preview size matches the exported model in both modes.
         post(
           {
             kind: 'preview',
             reqId,
             cols: g.cols,
             rows: g.rows,
-            widthMm: litho ? (full.cols - 1) * full.mmPerPx : full.widthMm,
-            heightMm: litho ? (full.rows - 1) * full.mmPerPx : heightMm,
+            widthMm: full.widthMm,
+            heightMm: full.heightMm,
             sim,
             adj,
             plan: p.plan,
@@ -170,20 +170,18 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
       if (req.kind === 'export') {
         if (!source) throw new Error('Upload a photo first')
         const rect = cropRect(source, s.crop)
-        const g = gridFor(rect.sw, rect.sh, heightMm, pitch)
+        const g = gridFor(rect.sw, rect.sh, heightMm, pitch, Infinity, litho)
         post({ kind: 'progress', reqId, stage: 'Processing image', frac: 0.05 })
         const p = process(grayAt(g.cols, g.rows, rect), s, g.mmPerPx)
         post({ kind: 'progress', reqId, stage: 'Building mesh', frac: 0.25 })
-        // Lithophane: smooth heightmap mesh (continuous top). Its samples are grid vertices, so the
-        // footprint is one pitch smaller than the terraced relief mesh — pass that true size for
-        // centering. Relief keeps the terraced builder and [widthMm, heightMm] unchanged.
+        // Lithophane: smooth heightmap mesh (continuous top), built at g.mmPerPx — which gridFor has
+        // vertex-spanned (heightMm/(rows-1)) so the cols×rows samples span the full requested footprint.
         // Three mesh shapes:
         //  - vertical lithophane: stood-up panel + optional border + two back braces. With a border the
         //    litho surface is clipped/centered (floats at ≈ the border width), so the litho + border are
         //    GROUPED into one slicer object (parts sharing a build item) — the object reaches the bed via
         //    the border and the slicer can't auto-drop the floating surface. Scaffolds stay separate;
-        //  - flat lithophane: smooth heightmap panel + optional border frame, grouped the same way. Its
-        //    samples are grid vertices, so the footprint is one pitch smaller than the terraced relief mesh;
+        //  - flat lithophane: smooth heightmap panel + optional border frame, grouped the same way;
         //  - relief: the terraced builder with [widthMm, heightMm] unchanged.
         // Grouped objects and their parts are named off the project title ("Title (assembly)" →
         // "Title (lithophane)", "Title (border)"); the title itself still drives the file/Title metadata.
@@ -218,7 +216,7 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
           groups = border ? [[0, 1]] : undefined
           mainName = border ? `${req.title} (lithophane)` : undefined
           groupNames = border ? [`${req.title} (assembly)`] : undefined
-          sizeMm = [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx]
+          sizeMm = [g.widthMm, g.heightMm]
         } else {
           const r = buildMesh(p.tones, g.cols, g.rows, p.plan, g.mmPerPx, s.print.cornerRadius)
           mesh = r.mesh

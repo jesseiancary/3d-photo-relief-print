@@ -42,6 +42,20 @@ describe('image ops', () => {
     expect(s.widthMm).toBeCloseTo(135.5, 1)
   })
 
+  it('vertexSpan fills the full requested height with the samples as vertices (lithophane footprint)', () => {
+    const h = 104.2
+    const cell = gridFor(2000, 3000, h, 0.2) // relief: `rows` cells span the height
+    const vert = gridFor(2000, 3000, h, 0.2, Infinity, true) // litho: `rows` vertices → rows-1 cells
+    expect(cell.rows).toBe(vert.rows) // same sample count either way
+    // The actual printed footprint spans `rows` pitches for cells, `rows-1` for vertices — both must
+    // equal the requested height, so the exported model matches what the user entered (no pitch shortfall).
+    expect(cell.rows * cell.mmPerPx).toBeCloseTo(h, 6)
+    expect((vert.rows - 1) * vert.mmPerPx).toBeCloseTo(h, 6)
+    expect(vert.heightMm).toBeCloseTo(h, 6)
+    expect(vert.widthMm).toBeCloseTo((vert.cols - 1) * vert.mmPerPx, 6)
+    expect(vert.mmPerPx).toBeGreaterThan(cell.mmPerPx) // same height over one fewer gap → slightly coarser
+  })
+
   it('floors tiny grids at 8 cells and honours a finite maxRows', () => {
     const tiny = gridFor(1, 1000, 0.1, 0.1) // 1 row by raw math → floored to 8
     expect(tiny.rows).toBe(8)
