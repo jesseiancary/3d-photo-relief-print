@@ -30,4 +30,24 @@ describe('NumberField', () => {
     await userEvent.click(reset)
     expect(onChange).toHaveBeenCalledWith(0.1)
   })
+
+  it('renders a trailing slot as a sibling of the input (not nested inside it)', () => {
+    render(
+      <NumberField
+        id="n"
+        label="Height"
+        value={8}
+        unit="mm"
+        trailing={<button type="button">toggle</button>}
+        onChange={vi.fn()}
+      />,
+    )
+    const input = screen.getByLabelText('Height') as HTMLInputElement
+    const toggle = screen.getByRole('button', { name: 'toggle' })
+    expect(toggle).toBeInTheDocument()
+    // the trailing control lives alongside the input wrapper, not within it, so it never overlaps
+    // the absolutely-positioned unit span
+    expect(input.closest('div')?.contains(toggle)).toBe(false)
+    expect(screen.getByText('mm')).toBeInTheDocument() // unit span still present with trailing set
+  })
 })

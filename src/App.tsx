@@ -35,7 +35,7 @@ import { formatSize, MM_PER_IN } from '@/lib/units'
 
 export default function App({ projectId }: { projectId?: string }) {
   const { status, say, clear } = useStatus()
-  const { units } = usePreferences()
+  const { units, setUnits } = usePreferences()
   const { settings, defs, set, setFilaments, setMode, replaceSettings } = useSettings()
   const printer = usePrinter((patch) => set('print', patch), say)
   const project = useProject()
@@ -193,6 +193,7 @@ export default function App({ projectId }: { projectId?: string }) {
               heightMm={heightMm}
               widthMm={widthMm}
               units={units}
+              onUnitsChange={setUnits}
               printers={printer.printers}
               printerId={printer.printerId}
               onSelectPrinter={printer.selectPrinter}

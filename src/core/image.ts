@@ -228,9 +228,18 @@ export function gridFor(
   heightMm: number,
   pitchMm: number,
   maxRows = Infinity,
+  /**
+   * How the samples fill the requested height. A terraced relief mesh is cell-based: `rows` cells span
+   * the height, so the pitch is heightMm/rows. A lithophane heightmap samples grid VERTICES: `rows`
+   * samples span only `rows-1` cells, so to make its printed footprint exactly `heightMm` tall the pitch
+   * must be heightMm/(rows-1) (same on the width axis). Pass `true` for lithophanes. The returned
+   * widthMm/heightMm are the true mesh footprint in both cases.
+   */
+  vertexSpan = false,
 ): GridSize {
   const rows = Math.max(8, Math.min(maxRows, Math.round(heightMm / pitchMm)))
   const cols = Math.max(8, Math.round((rows * imgW) / imgH))
-  const mmPerPx = heightMm / rows
-  return { cols, rows, widthMm: cols * mmPerPx, heightMm, mmPerPx }
+  const mmPerPx = heightMm / (vertexSpan ? rows - 1 : rows)
+  const widthMm = (vertexSpan ? cols - 1 : cols) * mmPerPx
+  return { cols, rows, widthMm, heightMm, mmPerPx }
 }

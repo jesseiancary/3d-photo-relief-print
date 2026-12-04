@@ -250,4 +250,17 @@ describe('createHandler', () => {
     expect(cropP.widthMm).toBeLessThan(fullP.widthMm)
     expect(cropP.widthMm).toBeCloseTo(fullP.widthMm / 2, 0) // ~half the width
   })
+
+  it('reports the full requested height for a lithophane (vertex span, no pitch shortfall)', () => {
+    const { posts, handle } = harness()
+    handle({ kind: 'load', bitmap: fakeBitmap })
+    const s = smallSettings()
+    s.mode = 'lithophane'
+    handle({ kind: 'preview', reqId: 1, settings: s })
+    const p = posts.find((x) => x.kind === 'preview' && x.reqId === 1)
+    if (p?.kind !== 'preview') throw new Error('no lithophane preview')
+    // The heightmap samples are grid vertices; the reported (and exported) footprint must still be the
+    // exact nominal height the user set, not one pitch short of it.
+    expect(p.heightMm).toBeCloseTo(s.print.heightIn * 25.4, 6)
+  })
 })

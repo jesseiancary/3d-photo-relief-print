@@ -6,7 +6,7 @@ import { Slider } from '@/components/Slider'
 import { BORDER_MAX_MM, NOZZLE_OPTIONS } from '@/core/defaults'
 import type { LithophaneSettings, PrintSettings } from '@/core/types'
 import type { PrinterProfileDTO, UnitsPref } from '@/lib/library-types'
-import { formatSize, MM_PER_IN, sizeDigits, toMm, unitLabel } from '@/lib/units'
+import { fromMm, MM_PER_IN, toMm, unitLabel } from '@/lib/units'
 
 interface Props {
   print: PrintSettings
@@ -22,6 +22,8 @@ interface Props {
   heightMm: number
   widthMm: number
   units: UnitsPref
+  /** Flip the shared units preference (the Height field's inline toggle drives this). */
+  onUnitsChange: (units: UnitsPref) => void
   /** The user's saved printers (empty when signed out) + the active selection, for the picker. */
   printers: PrinterProfileDTO[]
   printerId: string | null
@@ -41,15 +43,33 @@ export function PrintGeometrySection({
   heightMm,
   widthMm,
   units,
+  onUnitsChange,
   printers,
   printerId,
   onSelectPrinter,
   onChange,
 }: Props) {
   // Height is stored in inches; only this one model-size field switches units (layer/base stay mm).
+  // The inline toggle drives the *shared* units preference (via onUnitsChange), so the Height field,
+  // the preview readouts, and the App bed warning all stay in the same unit — never two at once.
   const inMm = units === 'mm'
-  // Round the displayed value with the same precision as the readout (sizeDigits) so they agree.
-  const factor = 10 ** sizeDigits(units)
+  // mm mode allows tenths; inch mode hundredths. The Height field's readout uses these finer digits
+  // (not the shared sizeDigits, whose mm precision stays whole for the bed-warning/preview readouts).
+  const digits = inMm ? 1 : 2
+  const factor = 10 ** digits
+  const formatHeightSize = (mm: number) => `${fromMm(mm, units).toFixed(digits)} ${units}`
+  // The Height input AND its dimension hint report the NOMINAL set size (height = p.heightIn), not the
+  // preview's heightMm. The preview lags the async worker round-trip, so binding the controlled input to
+  // it makes the up/down arrows snap back to the stale value and appear dead; reading p.heightIn keeps
+  // them responsive. The exported mesh now spans exactly this height in both modes (see gridFor's
+  // vertexSpan), so nominal == exported. The hint width is scaled to the nominal height (via the preview
+  // aspect) so the W × H pair stays consistent with the entered height even while the preview is in flight.
+  const nominalHeightMm = p.heightIn * MM_PER_IN
+  const nominalWidthMm = heightMm > 0 ? (widthMm * nominalHeightMm) / heightMm : widthMm
+  // Display the nominal height in the active unit, rounded to that unit's precision (tenths of a mm,
+  // hundredths of an inch) — so switching mm → in shows e.g. 3.25 in, not 3.2519685 in. Display-only:
+  // the stored heightIn is untouched by the toggle, so no precision is lost round-tripping units.
+  const heightValue = Math.round(fromMm(nominalHeightMm, units) * factor) / factor
   // Always include the current nozzle as an option, even if it's outside the standard list (e.g. a
   // printer-profile-driven value) — otherwise the controlled <select> would show no selection and
   // silently mismatch state.
@@ -78,18 +98,32 @@ export function PrintGeometrySection({
           </select>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* Height spans the full width so its input and units toggle each take half the container. */}
+      <div className="grid gap-2.5">
         <NumberField
           id="height"
           label="Height"
           unit={unitLabel(units)}
-          value={inMm ? Math.round(heightMm * factor) / factor : p.heightIn}
+          value={heightValue}
           min={inMm ? 25 : 1}
           max={inMm ? 305 : 12}
-          step={inMm ? 1 : 0.25}
+          step={inMm ? 0.5 : 0.25}
+          trailing={
+            <Segmented<UnitsPref>
+              className="flex-1"
+              label="Height units"
+              value={units}
+              options={[
+                { value: 'in', label: 'in' },
+                { value: 'mm', label: 'mm' },
+              ]}
+              onChange={onUnitsChange}
+            />
+          }
           note={
             <span className="num">
-              {widthMm ? formatSize(widthMm, units) : '–'} × {formatSize(heightMm, units)}
+              {nominalWidthMm ? formatHeightSize(nominalWidthMm) : '–'} ×{' '}
+              {formatHeightSize(nominalHeightMm)}
             </span>
           }
           onChange={(v) =>

@@ -21,7 +21,9 @@ export function Segmented<T extends string>({
   return (
     <div
       className={cn(
-        'flex gap-0.5 rounded-control border border-line bg-surface-2 p-0.5',
+        // h-8 matches the 32px control height of inputs/selects; buttons stretch and center their label
+        // (height comes from the fixed box, not per-button vertical padding) so the two line up exactly.
+        'flex h-8 gap-0.5 rounded-control border border-line bg-surface-2 p-0.5',
         className,
       )}
       role="radiogroup"
@@ -40,7 +42,7 @@ export function Segmented<T extends string>({
             aria-checked={on}
             onClick={() => onChange(o.value)}
             className={cn(
-              'flex-1 cursor-pointer whitespace-nowrap rounded-sm px-2.5 py-1.25 text-body text-muted hover:text-foreground',
+              'flex flex-1 cursor-pointer items-center justify-center whitespace-nowrap rounded-sm px-2.5 text-body text-muted hover:text-foreground',
               on && 'bg-surface font-medium text-foreground shadow-ring',
             )}
           >

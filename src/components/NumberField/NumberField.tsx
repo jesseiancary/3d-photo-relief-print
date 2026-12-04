@@ -13,6 +13,8 @@ interface NumberFieldProps {
   unit?: string
   placeholder?: string
   note?: ReactNode
+  /** Optional control rendered to the right of the input (e.g. a units toggle). */
+  trailing?: ReactNode
   defaultValue?: number
   onChange: (v: number | null) => void
 }
@@ -27,6 +29,7 @@ export function NumberField({
   unit,
   placeholder,
   note,
+  trailing,
   defaultValue,
   onChange,
 }: NumberFieldProps) {
@@ -44,29 +47,32 @@ export function NumberField({
           />
         )}
       </label>
-      <div className="relative flex items-center">
-        <input
-          id={id}
-          type="number"
-          inputMode="decimal"
-          value={value ?? ''}
-          min={min}
-          max={max}
-          step={step}
-          placeholder={placeholder}
-          className="pr-9.5 font-mono"
-          onChange={(e) => {
-            const v = e.target.value
-            if (v === '') return onChange(null)
-            const n = Number(v)
-            if (Number.isFinite(n)) onChange(n)
-          }}
-        />
-        {unit && (
-          <span className="pointer-events-none absolute right-2.25 text-caption text-muted">
-            {unit}
-          </span>
-        )}
+      <div className="flex items-center gap-2">
+        <div className="relative flex min-w-0 flex-1 items-center">
+          <input
+            id={id}
+            type="number"
+            inputMode="decimal"
+            value={value ?? ''}
+            min={min}
+            max={max}
+            step={step}
+            placeholder={placeholder}
+            className="pr-9.5 font-mono"
+            onChange={(e) => {
+              const v = e.target.value
+              if (v === '') return onChange(null)
+              const n = Number(v)
+              if (Number.isFinite(n)) onChange(n)
+            }}
+          />
+          {unit && (
+            <span className="pointer-events-none absolute right-2.25 text-caption text-muted">
+              {unit}
+            </span>
+          )}
+        </div>
+        {trailing}
       </div>
       {note && <Hint>{note}</Hint>}
     </div>
