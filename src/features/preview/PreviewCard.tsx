@@ -4,11 +4,8 @@ import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
 import { DropZone } from '@/components/DropZone'
 import { Segmented } from '@/components/Segmented'
-import type { TonePlan } from '@/core/tones'
 import type { CropSettings } from '@/core/types'
 import { CropControls, CropEditor, type CropEditorState } from '@/features/crop'
-import type { UnitsPref } from '@/lib/library-types'
-import { formatSize, MM_PER_IN } from '@/lib/units'
 
 export type View = 'print' | 'adjusted' | 'original'
 
@@ -16,10 +13,6 @@ interface Props {
   view: View
   setView: (v: View) => void
   hasPreview: boolean
-  plan: TonePlan | undefined
-  widthMm: number
-  heightIn: number
-  units: UnitsPref
   imageUrl: string | null
   isSample: boolean
   dragging: boolean
@@ -37,10 +30,6 @@ export function PreviewCard({
   view,
   setView,
   hasPreview,
-  plan,
-  widthMm,
-  heightIn,
-  units,
   imageUrl,
   isSample,
   dragging,
@@ -59,10 +48,14 @@ export function PreviewCard({
         {cropping ? (
           <CropControls
             aspectId={cropCtl.aspectId}
+            manual={cropCtl.manual}
             onAspect={cropCtl.chooseAspect}
             orientation={cropCtl.orientation}
             onOrientation={cropCtl.chooseOrientation}
             canOrient={cropCtl.canOrient}
+            manualWidth={cropCtl.manualWidth}
+            manualHeight={cropCtl.manualHeight}
+            onManual={cropCtl.setManual}
             canReset={!cropCtl.isFull}
             onReset={cropCtl.reset}
             onDone={() => setCropping(false)}
@@ -79,12 +72,6 @@ export function PreviewCard({
             ]}
             onChange={setView}
           />
-        )}
-        {hasPreview && (
-          <span className="num text-caption text-muted">
-            {formatSize(widthMm, units)} × {formatSize(heightIn * MM_PER_IN, units)} ·{' '}
-            {plan ? plan.maxZ.toFixed(2) : '–'} mm tall
-          </span>
         )}
       </div>
       <DropZone

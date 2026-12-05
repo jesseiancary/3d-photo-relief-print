@@ -266,10 +266,6 @@ export default function App({ projectId }: { projectId?: string }) {
               view={view}
               setView={setView}
               hasPreview={!!preview}
-              plan={plan}
-              widthMm={widthMm}
-              heightIn={p.heightIn}
-              units={units}
               imageUrl={engine.imageUrl}
               isSample={engine.isSample}
               dragging={dragging}
