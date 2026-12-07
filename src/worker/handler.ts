@@ -100,8 +100,10 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
       const heightMm = s.print.heightIn * 25.4
       const litho = s.mode === 'lithophane'
       // Lithophanes mesh at a nozzle-derived pitch (far coarser than the relief Model-Detail grid); the
-      // preview and export both build at this pitch so the preview matches the exported model.
-      const pitch = litho ? lithophanePitch(s.print) : s.print.pitchMm
+      // preview and export both build at this pitch so the preview matches the exported model. A vertical
+      // print refines it to the layer height so the standing (Z) image axis isn't under-sampled below
+      // what the layers can print (see lithophanePitch).
+      const pitch = litho ? lithophanePitch(s.print, s.lithophane.vertical) : s.print.pitchMm
 
       if (req.kind === 'preview') {
         if (!source) return

@@ -58,7 +58,7 @@ mesh → 3MF
 - **3MF** (`src/core/threemf.ts`, `src/core/template.ts`): two modes.
   - **Bambu project** (default): the mesh as a referenced object plus a real project
     the user saved from their slicer (a _slicer template_,
-    `src/core/defaultTemplate.json` or one imported in the app). The template's
+    `src/core/defaultReliefTemplate.json` or one imported in the app). The template's
     `project_settings.config` is reused verbatim except the first N filament slots
     are recolored to the stack and `layer_height`/`initial_layer_print_height` are
     set to ours; the template's `Application` tag is copied onto the model. Bambu

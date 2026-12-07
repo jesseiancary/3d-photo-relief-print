@@ -1,7 +1,12 @@
 import { useSession } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 
-import { DEFAULT_TEMPLATE, parseTemplate, summarize, type SlicerTemplate } from '@/core/template'
+import {
+  DEFAULT_RELIEF_TEMPLATE,
+  parseTemplate,
+  summarize,
+  type SlicerTemplate,
+} from '@/core/template'
 import type { TemplateDTO } from '@/lib/library-types'
 import { libraryApi } from '@/lib/store'
 
@@ -17,7 +22,7 @@ function loadTemplate(): SlicerTemplate {
   } catch {
     /* fall through */
   }
-  return DEFAULT_TEMPLATE
+  return DEFAULT_RELIEF_TEMPLATE
 }
 
 function loadTemplateId(): string | null {
@@ -57,7 +62,7 @@ export function useTemplate(say: Say) {
 
   const persist = (t: SlicerTemplate, id: string | null) => {
     try {
-      if (t === DEFAULT_TEMPLATE) localStorage.removeItem(TEMPLATE_KEY)
+      if (t === DEFAULT_RELIEF_TEMPLATE) localStorage.removeItem(TEMPLATE_KEY)
       else localStorage.setItem(TEMPLATE_KEY, JSON.stringify(t))
       if (id) localStorage.setItem(TEMPLATE_ID_KEY, id)
       else localStorage.removeItem(TEMPLATE_ID_KEY)
@@ -73,7 +78,7 @@ export function useTemplate(say: Say) {
   }
 
   const resetTemplate = () => {
-    applyTemplate(DEFAULT_TEMPLATE, null)
+    applyTemplate(DEFAULT_RELIEF_TEMPLATE, null)
     say('Reverted to the built-in P2S template')
   }
 
@@ -110,7 +115,7 @@ export function useTemplate(say: Say) {
     templateId,
     templates,
     summary: summarize(template),
-    isCustom: template !== DEFAULT_TEMPLATE,
+    isCustom: template !== DEFAULT_RELIEF_TEMPLATE,
     importTemplate,
     resetTemplate,
     selectTemplate,

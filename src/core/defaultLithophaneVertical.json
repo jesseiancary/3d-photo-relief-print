@@ -46,12 +46,12 @@
   "bridge_flow": "1",
   "bridge_no_support": "0",
   "bridge_speed": [
-   "25",
+   "50",
    "50",
    "50"
   ],
   "brim_object_gap": "0.1",
-  "brim_type": "auto_brim",
+  "brim_type": "no_brim",
   "brim_width": "5",
   "chamber_temperatures": [
    "0",
@@ -158,12 +158,6 @@
    "50",
    "50"
   ],
-  "different_settings_to_system": [
-   "bridge_speed;gap_infill_speed;initial_layer_infill_speed;initial_layer_speed;inner_wall_acceleration;inner_wall_speed;internal_solid_infill_speed;layer_height;outer_wall_acceleration;outer_wall_speed;seam_position;skeleton_infill_density;skin_infill_density;sparse_infill_density;sparse_infill_pattern;sparse_infill_speed;top_color_penetration_layers;top_shell_layers;top_shell_thickness;top_surface_speed;wall_loops",
-   "",
-   "",
-   ""
-  ],
   "draft_shield": "disabled",
   "during_print_exhaust_fan_speed": [
    "70",
@@ -204,7 +198,7 @@
    "0",
    "0"
   ],
-  "enable_prime_tower": "1",
+  "enable_prime_tower": "0",
   "enable_support": "0",
   "enable_support_ironing": "0",
   "enable_tower_interface_features": "0",
@@ -925,7 +919,7 @@
   "fuzzy_skin_scale": "1",
   "fuzzy_skin_thickness": "0.3",
   "gap_infill_speed": [
-   "40",
+   "80",
    "250",
    "250"
   ],
@@ -1004,7 +998,7 @@
   "initial_layer_flow_ratio": "1",
   "initial_layer_infill_line_width": "0.5",
   "initial_layer_infill_speed": [
-   "30",
+   "15",
    "105",
    "105"
   ],
@@ -1012,7 +1006,7 @@
   "initial_layer_line_width": "0.5",
   "initial_layer_print_height": "0.2",
   "initial_layer_speed": [
-   "20",
+   "15",
    "50",
    "50"
   ],
@@ -1022,14 +1016,14 @@
    "6000"
   ],
   "inner_wall_acceleration": [
-   "1000",
+   "0",
    "0",
    "0"
   ],
   "inner_wall_jerk": "9",
   "inner_wall_line_width": "0.45",
   "inner_wall_speed": [
-   "100",
+   "45",
    "600",
    "600"
   ],
@@ -1044,7 +1038,7 @@
   "internal_solid_infill_line_width": "0.42",
   "internal_solid_infill_pattern": "zig-zag",
   "internal_solid_infill_speed": [
-   "100",
+   "45",
    "600",
    "600"
   ],
@@ -1061,7 +1055,7 @@
   "ironing_type": "no ironing",
   "is_infill_first": "0",
   "layer_change_gcode": ";======== P2S layer_change gcode ==========\n;===== 2026/05/15 ====\n\n{if (layer_num + 1 == 1)}\n{if (overall_chamber_temperature >= 40)}\n    ;not reset filter fan in first layer\n    ;not reset fan\n{else}\n{if (min_vitrification_temperature > 50)}\n    ;not reset filter fan in first layer\n    ;not reset fan\n{endif}\n{endif}\n{endif}\n\n{if (layer_num + 1 <= close_additional_fan_first_x_layers[current_filament_id])}\n{if (overall_chamber_temperature < 40)}\n    {if (min_vitrification_temperature <= 50)}\n        M106 P2 S{first_x_layer_fan_speed[current_filament_id]*255.0/100.0}\n    {endif}\n{endif}\n    M622.1 S0\n    M1002 judge_flag ventobox_replace_aux1_fan_flag\n    M622 J0\n    M106 P10 S{first_x_layer_fan_speed[current_filament_id]*255.0/100.0}; set first x_layer left aux fan\n    M623\n;not reset fan\n{elsif (layer_num + 1 < additional_fan_full_speed_layer[current_filament_id] && additional_fan_full_speed_layer[current_filament_id] > close_additional_fan_first_x_layers[current_filament_id])}\n{if (overall_chamber_temperature < 40)}\n    {if (min_vitrification_temperature <= 50)}\n        M106 P2 S{(first_x_layer_fan_speed[current_filament_id] + (additional_cooling_fan_speed[current_filament_id] - first_x_layer_fan_speed[current_filament_id]) * (layer_num + 1 - close_additional_fan_first_x_layers[current_filament_id]) / max(additional_fan_full_speed_layer[current_filament_id] - close_additional_fan_first_x_layers[current_filament_id], 1)) * 255.0/100.0}\n    {endif}\n{endif}\n    M622.1 S0\n    M1002 judge_flag ventobox_replace_aux1_fan_flag\n    M622 J0\n    M106 P10 S{(first_x_layer_fan_speed[current_filament_id] + (additional_cooling_fan_speed[current_filament_id] - first_x_layer_fan_speed[current_filament_id]) * (layer_num + 1 - close_additional_fan_first_x_layers[current_filament_id]) / max(additional_fan_full_speed_layer[current_filament_id] - close_additional_fan_first_x_layers[current_filament_id], 1)) * 255.0/100.0}\n    M623\n;not reset fan\n{elsif (layer_num + 1 == max(close_additional_fan_first_x_layers[current_filament_id] + 1, additional_fan_full_speed_layer[current_filament_id]))}\n{if (overall_chamber_temperature < 40)}\n    ;updata chamber autocooling in Xth layer\n    {if (min_vitrification_temperature <= 50)}\n        {if (nozzle_diameter_at_nozzle_id[current_nozzle_id] == 0.2)}\n            M142 P1 R30 S40 U{max_additional_fan/100.0} V1.0 O45; set PLA/TPU ND0.2 chamber autocooling\n        {else}\n            M142 P1 R30 S40 U{max_additional_fan/100.0} V1.0 O45; set PLA/TPU ND0.4 chamber autocooling\n        {endif}\n    {else}\n            ;not reset filter fan in Xth layer\n    {endif}\n{else}\n        ;not reset filter fan in Xth layer\n{endif}\n    M622.1 S0\n    M1002 judge_flag ventobox_replace_aux1_fan_flag\n    M622 J0\n    M106 P10 S{additional_cooling_fan_speed[current_filament_id]*255.0/100.0}; set left aux fan\n    M623\n;not reset fan\n{endif}\n\n; update layer progress\nM73 L{layer_num+1}\nM991 S0 P{layer_num} ;notify layer change\n\n",
-  "layer_height": "0.12",
+  "layer_height": "0.2",
   "line_width": "0.42",
   "locked_skeleton_infill_pattern": "zigzag",
   "locked_skin_infill_pattern": "crosszag",
@@ -1297,14 +1291,14 @@
   ],
   "other_layers_print_sequence_nums": "0",
   "outer_wall_acceleration": [
-   "500",
+   "6000",
    "6000",
    "6000"
   ],
   "outer_wall_jerk": "9",
   "outer_wall_line_width": "0.42",
   "outer_wall_speed": [
-   "40",
+   "45",
    "500",
    "500"
   ],
@@ -1631,7 +1625,7 @@
   "sparse_infill_line_width": "0.45",
   "sparse_infill_pattern": "zig-zag",
   "sparse_infill_speed": [
-   "150",
+   "45",
    "600",
    "600"
   ],
@@ -1719,10 +1713,10 @@
   "time_lapse_gcode": ";======== P2S timelapes gcode ==========\n;===== 2026/08/12 ====\n; SKIPPABLE_START\n; SKIPTYPE: timelapse\nM622.1 S1 ; for prev firware, default turned on\n\nM1002 judge_flag timelapse_record_flag\nM622 J1\n{if timelapse_type == 0} ; timelapse without wipe tower\n  {if !spiral_mode && !timelapse_inline_photo}\n      M400\n  {endif}\n  M971 S11 C10 O0 T0\n  M1004 S5 P1  ; external shutter\n{elsif timelapse_type == 1} ; timelapse with wipe tower\n  G150.3 ; move to garbage can\n  M400\n  M1004 S5 P1  ; external shutter\n  M400 P300\n  M971 S11 C10 O0\n  M400 P350\n  \n  G90\n  G1 Z{max_layer_z + 3.0} F1200\n  G1 Y247 F30000\n  G1 Y217 F18000\n{endif}\nM623\n; SKIPPABLE_END\n",
   "timelapse_type": "0",
   "top_area_threshold": "200%",
-  "top_color_penetration_layers": "3",
+  "top_color_penetration_layers": "5",
   "top_one_wall_type": "all top",
-  "top_shell_layers": "3",
-  "top_shell_thickness": "0",
+  "top_shell_layers": "5",
+  "top_shell_thickness": "1",
   "top_solid_infill_flow_ratio": [
    "1",
    "1",
@@ -1738,7 +1732,7 @@
   "top_surface_line_width": "0.42",
   "top_surface_pattern": "monotonicline",
   "top_surface_speed": [
-   "40",
+   "45",
    "200",
    "200"
   ],
@@ -1755,7 +1749,7 @@
    "250"
   ],
   "travel_speed": [
-   "1000",
+   "80",
    "1000",
    "1000"
   ],
@@ -1800,7 +1794,7 @@
   "wall_distribution_count": "1",
   "wall_filament": "0",
   "wall_generator": "classic",
-  "wall_loops": "3",
+  "wall_loops": "2",
   "wall_sequence": "inner wall/outer wall",
   "wall_transition_angle": "10",
   "wall_transition_filter_deviation": "25%",
@@ -1844,6 +1838,12 @@
    "Auto Lift",
    "Auto Lift",
    "Auto Lift"
+  ],
+  "different_settings_to_system": [
+   "brim_type;enable_prime_tower;gap_infill_speed;initial_layer_infill_speed;initial_layer_speed;inner_wall_speed;internal_solid_infill_speed;outer_wall_speed;seam_position;skeleton_infill_density;skin_infill_density;sparse_infill_density;sparse_infill_pattern;sparse_infill_speed;top_surface_speed;travel_speed",
+   "",
+   "",
+   ""
   ]
  }
 }

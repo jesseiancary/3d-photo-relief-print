@@ -5,7 +5,7 @@ import { filFromPresets } from '@/test/helpers'
 
 import { defaultSettings } from './defaults'
 import {
-  DEFAULT_TEMPLATE,
+  DEFAULT_RELIEF_TEMPLATE,
   parseTemplate,
   projectConfigFor,
   summarize,
@@ -72,10 +72,10 @@ describe('parseTemplate', () => {
 
 describe('summarize', () => {
   it('reads printer, version and slot count from a real template', () => {
-    const s = summarize(DEFAULT_TEMPLATE)
-    expect(s.application).toBe(DEFAULT_TEMPLATE.application)
+    const s = summarize(DEFAULT_RELIEF_TEMPLATE)
+    expect(s.application).toBe(DEFAULT_RELIEF_TEMPLATE.application)
     // filament_colour is spelled British in the slicer config — load-bearing (see CLAUDE.md).
-    const slots = (DEFAULT_TEMPLATE.config.filament_colour as string[]).length
+    const slots = (DEFAULT_RELIEF_TEMPLATE.config.filament_colour as string[]).length
     expect(s.filamentSlots).toBe(slots)
     expect(s.filamentSlots).toBeGreaterThan(0)
   })
@@ -96,7 +96,7 @@ describe('projectConfigFor', () => {
 
   it('recolors the first N slots and forces layer heights, registering the overrides', () => {
     const filaments = filFromPresets([0, 1, 3])
-    const { text, warning } = projectConfigFor(DEFAULT_TEMPLATE, filaments, p)
+    const { text, warning } = projectConfigFor(DEFAULT_RELIEF_TEMPLATE, filaments, p)
     const c = JSON.parse(text)
     expect(warning).toBeUndefined()
     expect((c.filament_colour as string[])[0]).toBe(filaments[0].color.toUpperCase())

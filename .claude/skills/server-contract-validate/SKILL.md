@@ -60,11 +60,11 @@ grep -rln 'req.json()' app/api | while read -r f; do
   grep -q 'parseBody' "$f" || echo "RAW BODY (no parseBody): $f"
 done
 # British colour keys must still be present (never renamed to `color`):
-grep -c 'colour' src/lib/library-types.ts src/core/defaultTemplate.json
+grep -c 'colour' src/lib/library-types.ts src/core/defaultReliefTemplate.json src/core/defaultLithophaneVertical.json src/core/defaultLithophaneFlat.json
 ```
 
 → **PASS** if the only `RAW BODY` line is `app/api/blob/upload` (it hands the body to Vercel's
-`handleUpload`, not a library schema) and both `colour` counts are non-zero. A route reading
+`handleUpload`, not a library schema) and all `colour` counts are non-zero. A route reading
 `req.json()` without a schema → **FAIL** (unvalidated input). A zero `colour` count → **FAIL** (a
 `colour`→`color` rename broke Bambu config; see CLAUDE.md "3MF export").
 

@@ -105,10 +105,11 @@ function boxBlur(src: Gray, r: number): Float32Array {
  * constrained only by their in-bounds neighbours. `maxStep <= 0` or `>= 255` is a no-op (copy).
  * Used for lithophanes to soften near-vertical relief walls (see pipeline.process); never for relief.
  *
- * Jacobi propagates the ramp ~1 pixel per pass and its residual decays slowly, so a wide cliff (small
- * `maxStep` on a fine grid) needs many passes to fully reach the cap. The default 64 converges for the
- * lithophane UI pitch range (0.1–0.2 mm); a smaller budget (or a much finer grid) just softens less —
- * a soft fail, never a divergence.
+ * Jacobi propagates the ramp ~1 pixel per pass and its residual decays slowly in the ramp width, so a
+ * wide cliff (small `maxStep` on a fine grid) needs many passes to fully reach the cap. The default 64
+ * reaches the cap (within 8-bit rounding) down to ~0.08 mm pitch — the default vertical-lithophane grid;
+ * only well below that (e.g. a 0.04 mm grid, a ~20-cell ramp) does a hard cliff stay short of the cap. It
+ * then just softens less — a soft fail, never a divergence.
  */
 export function slopeLimit(src: Gray, maxStep: number, maxPasses = 64): Gray {
   const { w, h, data } = src

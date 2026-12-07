@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { strToU8, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { DEFAULT_TEMPLATE } from '@/core/template'
+import { DEFAULT_RELIEF_TEMPLATE } from '@/core/template'
 
 import { useTemplate } from './useTemplate'
 
@@ -45,7 +45,7 @@ describe('useTemplate', () => {
   it('defaults to the built-in template (not custom)', () => {
     const { result } = renderHook(() => useTemplate(vi.fn()))
     expect(result.current.isCustom).toBe(false)
-    expect(result.current.summary.application).toBe(DEFAULT_TEMPLATE.application)
+    expect(result.current.summary.application).toBe(DEFAULT_RELIEF_TEMPLATE.application)
   })
 
   it('imports a valid .3mf, reports a summary, and persists it', async () => {
