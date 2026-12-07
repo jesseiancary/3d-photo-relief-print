@@ -41,6 +41,15 @@ short rulebook.
   `[Content_Types].xml` not declaring `project_settings.config`, config present). Don't weaken
   or delete these when the code under them changes.
 
+- **`project_settings.config` assertions: non-default only.** In the 3MF/template tests
+  ([pipeline.test.ts](../../src/core/pipeline.test.ts)), assert **every** setting a template
+  overrides from its stock Bambu preset — both the value **and** its `different_settings_to_system`
+  registration — and **never** assert a value that merely equals the preset default. A default
+  assertion tests the slicer, not our code, and stays green even when the override has silently
+  snapped back to the preset on import (so does a value asserted without its registration). Reverting
+  a setting to the default means dropping its assertions, not pinning the default. See the 3MF-export
+  section of [CLAUDE.md](../../CLAUDE.md) for the snap-back rule this enforces.
+
 - **No stray `.only`** (it skips the rest of the file) and no `.skip` without a comment saying
   why it is parked.
 

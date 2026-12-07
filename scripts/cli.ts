@@ -8,7 +8,7 @@ import { defaultSettings } from '../src/core/defaults'
 import { gridFor, type Gray } from '../src/core/image'
 import { checkManifold } from '../src/core/mesh'
 import { buildMesh, process as run, simulatedRGBA } from '../src/core/pipeline'
-import { DEFAULT_TEMPLATE } from '../src/core/template'
+import { DEFAULT_RELIEF_TEMPLATE } from '../src/core/template'
 import { write3mf } from '../src/core/threemf'
 
 /** I/O seam so the pipeline run can be driven from a test without touching disk/console. */
@@ -68,7 +68,7 @@ export function main(args: string[], io: CliIO = nodeIO): CliResult {
     plan: p.plan,
     filaments: s.filaments,
     print: s.print,
-    template: DEFAULT_TEMPLATE,
+    template: DEFAULT_RELIEF_TEMPLATE,
     sizeMm: [g.widthMm, g.heightMm],
   })
   lap('3mf')

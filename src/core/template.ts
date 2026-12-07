@@ -8,9 +8,10 @@
  */
 import { strFromU8, unzipSync } from 'fflate'
 
-import defaultLithophaneTemplate from './defaultLithophaneTemplate.json'
-import defaultTemplate from './defaultTemplate.json'
-import type { Filament, PrintSettings } from './types'
+import defaultLithophaneFlat from './defaultLithophaneFlat.json'
+import defaultLithophaneVertical from './defaultLithophaneVertical.json'
+import defaultReliefTemplate from './defaultReliefTemplate.json'
+import type { Filament, PrintSettings, Settings } from './types'
 
 export interface SlicerTemplate {
   /** the 3D/3dmodel.model Application tag, e.g. "BambuStudio-02.08.02.61" — reused verbatim */
@@ -26,11 +27,38 @@ export interface TemplateSummary {
   filamentSlots: number
 }
 
-export const DEFAULT_TEMPLATE = defaultTemplate as SlicerTemplate
+/** Built-in template for RELIEF exports (and the generic baseline a custom import replaces). */
+export const DEFAULT_RELIEF_TEMPLATE = defaultReliefTemplate as SlicerTemplate
 
-/** Built-in template for lithophane exports: a real Bambu lithophane project (100% infill, 0.12 mm
- *  layers, 3 walls, lithophane speeds). Single translucent material — only slot 0 is recolored. */
-export const DEFAULT_LITHOPHANE_TEMPLATE = defaultLithophaneTemplate as SlicerTemplate
+/** Built-in template for VERTICAL lithophane exports: the MakerWorld-reference Bambu P2S project on the
+ *  stock `0.20mm Standard @BBL P2S` preset, carrying 16 deliberate overrides — 100% solid infill
+ *  (`sparse`/`skin`/`skeleton_infill_density`), `seam_position: back`, `brim_type: no_brim`,
+ *  `enable_prime_tower: 0`, zig-zag (Rectilinear) infill pattern, and slow lithophane speeds (outer/inner
+ *  wall + top surface 45, internal-solid/sparse infill 45, gap infill 80, initial layer 15, travel 80).
+ *  Each deviates from the preset, so all 16 are listed in `different_settings_to_system` and Bambu keeps
+ *  them on import instead of snapping them to the preset defaults; `projectConfigFor` additionally
+ *  registers the layer heights (see it — unregistered keys revert). Single translucent material; only
+ *  slot 0 is recolored. */
+export const DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE = defaultLithophaneVertical as SlicerTemplate
+
+/** Built-in template for FLAT lithophane exports: a genuine solid-infill Bambu P2S project optimized for
+ *  a panel lying on the bed — 100% infill (light passes straight down through the layer stack, so sparse
+ *  infill would cast grid shadows and wash out the dark regions) over a slow 30 mm/s top surface, with
+ *  the image-bearing top face bumped to 8 top-shell layers. All of these deviate from the stock preset
+ *  and are listed in `different_settings_to_system`, so Bambu keeps them on import rather than reverting
+ *  to the stock 15% grid. Single translucent material; only slot 0 is recolored. */
+export const DEFAULT_LITHOPHANE_FLAT_TEMPLATE = defaultLithophaneFlat as SlicerTemplate
+
+/** The built-in template for the given mode/orientation, before any custom import: relief → the relief
+ *  template; lithophane → the vertical or flat template per `lithophane.vertical`. App.tsx uses this
+ *  when the user has NOT imported a custom template (a custom import wins in every mode). */
+export function defaultTemplateFor(s: Settings): SlicerTemplate {
+  if (s.mode === 'lithophane')
+    return s.lithophane.vertical
+      ? DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE
+      : DEFAULT_LITHOPHANE_FLAT_TEMPLATE
+  return DEFAULT_RELIEF_TEMPLATE
+}
 
 export function summarize(t: SlicerTemplate): TemplateSummary {
   const c = t.config

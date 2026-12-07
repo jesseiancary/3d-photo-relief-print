@@ -50,9 +50,16 @@ Everything else — machine G-code, bed shape, temperatures, the whole schema �
 project the slicer itself wrote, so it's correct by construction. Slots beyond the stack are left as the
 template had them (unused by the print). See `projectConfigFor()` in `src/core/template.ts`.
 
-The built-in default template is `src/core/defaultTemplate.json` (a Bambu Lab P2S 0.4 nozzle, 0.08 mm,
-100% infill, 1 wall project). Users import their own for a different printer via the Slicer template
-panel; `parseTemplate()` extracts the config + Application tag from any saved project 3MF.
+There are three built-in templates, selected by mode/orientation in `defaultTemplateFor()`
+(`src/core/template.ts`): `src/core/defaultReliefTemplate.json` (relief; Bambu Lab P2S 0.4 nozzle,
+0.08 mm, 100% infill, 1 wall), `src/core/defaultLithophaneVertical.json` (standing lithophane; stock
+`0.20mm Standard @BBL P2S` preset with 16 registered overrides — 100% solid infill, back seam, no
+brim/prime tower, zig-zag infill, slow lithophane speeds), and `src/core/defaultLithophaneFlat.json`
+(flat lithophane; a genuine solid-infill export — 100% infill + 8 top shells over a slow top surface,
+all registered). All three are real Bambu P2S projects. **Any key that deviates from the named preset must
+be listed in `different_settings_to_system` or Bambu reverts it to the preset value on import** — the
+same rule that forces `projectConfigFor` to register our layer heights. Users import their own for a different printer via the Slicer template panel;
+`parseTemplate()` extracts the config + Application tag from any saved project 3MF.
 
 ## Other gotchas
 

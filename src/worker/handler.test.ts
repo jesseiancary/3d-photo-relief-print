@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 
 import { defaultSettings } from '@/core/defaults'
 import type { Gray } from '@/core/image'
-import { DEFAULT_LITHOPHANE_TEMPLATE } from '@/core/template'
+import {
+  DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
+  DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
+} from '@/core/template'
 
 import { createHandler, type SrcRect, type ToGray } from './handler'
 import type { Response } from './protocol'
@@ -99,7 +102,7 @@ describe('createHandler', () => {
       reqId: 6,
       settings: s,
       title: 'litho',
-      template: DEFAULT_LITHOPHANE_TEMPLATE,
+      template: DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
       bedMm: 256,
     })
     const done = posts.find((p) => p.kind === 'exported')
@@ -134,7 +137,7 @@ describe('createHandler', () => {
       reqId: 7,
       settings: s,
       title: 'v',
-      template: DEFAULT_LITHOPHANE_TEMPLATE,
+      template: DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
       bedMm: 256,
     })
     const done = posts.find((p) => p.kind === 'exported')

@@ -1,4 +1,9 @@
-import { LITHO_MAX_SLOPE_DEG, LITHO_PITCH_PER_NOZZLE } from './defaults'
+import {
+  LITHO_MAX_SLOPE_DEG,
+  LITHO_PITCH_PER_NOZZLE,
+  LITHO_VERTICAL_PITCH_FLOOR_MM,
+  LITHO_VERTICAL_PITCH_FLOOR_PER_NOZZLE,
+} from './defaults'
 import { adjust, quantize, slopeLimit, type Gray } from './image'
 import {
   cornerMask,
@@ -63,9 +68,11 @@ export function process(src: Gray, s: Settings, mmPerPx: number): Processed {
     const range = maxZ - minZ
     const maxGreyStep =
       range > 0 ? (Math.tan((LITHO_MAX_SLOPE_DEG * Math.PI) / 180) * mmPerPx * 255) / range : 0
-    // The default pass budget fully reaches the cap for the UI pitch range (0.1–0.2 mm); at much finer
-    // pitches (CLI / imported projects) a full cliff may not reach it within the budget and simply
-    // softens less — a soft fail that never diverges, still well short of the original near-vertical.
+    // The default 64-pass budget reaches the cap (within 8-bit rounding) down through the vertical
+    // pitch floor (LITHO_VERTICAL_PITCH_FLOOR_MM, 0.08 mm). Vertical lithophanes mesh as fine as the
+    // layer height but never finer than that floor (see lithophanePitch), and the flat path stays on
+    // the coarser half-nozzle pitch — so this slope-limit path never sees a pitch below 0.08 mm, and a
+    // coarser pitch (larger maxGreyStep) only needs fewer passes, so the budget always reaches the cap.
     return {
       plan: planLithophane(s.lithophane, s.print),
       adjusted: range > 0 ? slopeLimit(adjusted, maxGreyStep) : adjusted,
@@ -128,12 +135,35 @@ export function buildMesh(
 
 /**
  * Mesh grid pitch (mm) for a lithophane: a fraction of the nozzle, NOT the relief Model-Detail pitch.
- * A lithophane's XY detail is bounded by the nozzle, so meshing much finer than that only inflates the
- * triangle count (and the slicer discards it). Half-nozzle keeps all printable detail while cutting the
- * mesh ~4× vs the default 0.1 mm grid. Relief keeps using `print.pitchMm`.
+ * A lithophane's in-plane detail is bounded by the nozzle, so meshing much finer than that only inflates
+ * the triangle count (and the slicer discards it). Half-nozzle keeps all printable detail while cutting
+ * the mesh ~4× vs the default 0.1 mm grid. Relief keeps using `print.pitchMm`.
+ *
+ * Vertical prints are the exception. Standing on edge, one whole image axis is built UP in Z, one layer
+ * at a time — so along that axis the printable resolution is the layer height, not the nozzle. At the
+ * nozzle-derived pitch the mesh would under-sample that axis (e.g. a 0.2 mm grid feeding 0.08 mm layers),
+ * capping the standing axis below what the layers can actually print. So a vertical litho meshes at
+ * `min(half-nozzle, layer height)`: fine enough that the slicer's layers — not the mesh grid — set the
+ * standing-axis resolution, while never coarsening past the nozzle-bound grid the in-plane axis still
+ * needs. (The flat path keeps thickness in Z, which the layers resolve continuously regardless of mesh
+ * pitch, so it stays on the lean half-nozzle grid.)
+ *
+ * The grid is isotropic, so refining to the layer height refines BOTH axes and the triangle count grows
+ * ~quadratically. A floor bounds how fine the mesh gets: the LARGER of a nozzle fraction
+ * (`LITHO_VERTICAL_PITCH_FLOOR_PER_NOZZLE`) and an absolute `LITHO_VERTICAL_PITCH_FLOOR_MM`. The absolute
+ * term is what stops a fine nozzle from driving the pitch arbitrarily small (a 0.2 mm nozzle's fraction
+ * alone would reach 0.04 mm and quadruple the count). This caps the per-axis pitch, not the absolute
+ * count — a very large panel is still heavy — but a normal print is never coarsened. (An anisotropic
+ * grid, or a triangle/row budget, would bound the count outright; both are a larger change for later.)
  */
-export function lithophanePitch(print: PrintSettings): number {
-  return print.nozzleMm * LITHO_PITCH_PER_NOZZLE
+export function lithophanePitch(print: PrintSettings, vertical = false): number {
+  const base = print.nozzleMm * LITHO_PITCH_PER_NOZZLE
+  if (!vertical) return base
+  const floor = Math.max(
+    print.nozzleMm * LITHO_VERTICAL_PITCH_FLOOR_PER_NOZZLE,
+    LITHO_VERTICAL_PITCH_FLOOR_MM,
+  )
+  return Math.max(floor, Math.min(base, print.layerMm))
 }
 
 /**

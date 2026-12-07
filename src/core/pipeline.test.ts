@@ -29,7 +29,11 @@ import {
   SCAFFOLD_Y_HALF,
   SCAFFOLD_Z_HALF,
 } from './scaffoldTemplate'
-import { DEFAULT_LITHOPHANE_TEMPLATE, DEFAULT_TEMPLATE } from './template'
+import {
+  DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
+  DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
+  DEFAULT_RELIEF_TEMPLATE,
+} from './template'
 import { write3mf } from './threemf'
 import { lithophaneLevelCount, lithophaneRange, planTones, type TonePlan } from './tones'
 
@@ -58,7 +62,7 @@ describe('end to end', () => {
       plan: p.plan,
       filaments: s.filaments,
       print: s.print,
-      template: DEFAULT_TEMPLATE,
+      template: DEFAULT_RELIEF_TEMPLATE,
       sizeMm: [g.widthMm, g.heightMm],
     })
     const files = unzipSync(z)
@@ -77,7 +81,7 @@ describe('end to end', () => {
     // the model's Application tag must name the slicer, or Bambu drops all config
     const model = strFromU8(files['3D/3dmodel.model'])
     expect(model).toContain('Test &amp; &lt;co&gt;')
-    expect(model).toContain(`name="Application">${DEFAULT_TEMPLATE.application}<`)
+    expect(model).toContain(`name="Application">${DEFAULT_RELIEF_TEMPLATE.application}<`)
     // Content_Types must NOT declare the JSON project_settings.config as xml
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     const object = strFromU8(files['3D/Objects/object_1.model'])
@@ -127,7 +131,7 @@ describe('end to end', () => {
         plan: p.plan,
         filaments: s.filaments,
         print: s.print,
-        template: DEFAULT_TEMPLATE,
+        template: DEFAULT_RELIEF_TEMPLATE,
         sizeMm: [g.widthMm, g.heightMm],
       },
       (f) => fracs.push(f),
@@ -154,7 +158,7 @@ describe('end to end', () => {
             plan: p.plan,
             filaments: s.filaments,
             print: s.print,
-            template: DEFAULT_TEMPLATE,
+            template: DEFAULT_RELIEF_TEMPLATE,
             sizeMm,
             bedMm,
           }),
@@ -200,19 +204,58 @@ describe('end to end', () => {
         plan: p.plan,
         filaments: exportFilaments(s),
         print: s.print,
-        template: DEFAULT_LITHOPHANE_TEMPLATE,
+        template: DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
         sizeMm: [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx],
       }),
     )
     // the three Bambu loader rules still hold
     const model = strFromU8(files['3D/3dmodel.model'])
-    expect(model).toContain(`name="Application">${DEFAULT_LITHOPHANE_TEMPLATE.application}<`)
+    expect(model).toContain(`name="Application">${DEFAULT_LITHOPHANE_FLAT_TEMPLATE.application}<`)
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     const cfg = JSON.parse(strFromU8(files['Metadata/project_settings.config']))
-    // single translucent material: slot 0 recolored to the lithophane color, 0.12 mm layers, 100% infill
+    // single translucent material: slot 0 recolored to the lithophane color
     expect(cfg.filament_colour[0]).toBe('#F0F0F0')
-    expect(cfg.layer_height).toBe('0.16') // forced to our print setting, overriding the template's 0.12
-    expect(cfg.sparse_infill_density).toBe('100%') // template ships solid infill for even backlight
+    expect(cfg.layer_height).toBe('0.16') // forced to our print setting, overriding the template's
+    // The FLAT lithophane template is a solid-infill P2S profile: 100% infill (even backlight straight
+    // down through the layer stack — no grid show-through) and a smooth image-bearing top face (8 top
+    // shells). The image face is the TOP here, so the careful 30 mm/s lands on top_surface; the walls
+    // are just the rim/interior (not the image) and stay at the preset default.
+    //
+    // CONVENTION (see CLAUDE.md § 3MF export): assert EVERY setting this template overrides from the
+    // stock preset — every key whose value differs — both its value AND its different_settings_to_system
+    // registration (an unregistered override silently snaps back to the preset on import), and NEVER a
+    // value that just matches the preset default (outer/inner wall, bridge: reverted, so absent here).
+    // Array-valued speeds compare element [0]. This map is the complete non-default set for this template.
+    const flatOverrides: Record<string, string> = {
+      sparse_infill_density: '100%',
+      skin_infill_density: '100%',
+      skeleton_infill_density: '100%',
+      top_shell_layers: '8',
+      sparse_infill_pattern: 'zig-zag', // Bambu's internal name for "Rectilinear"
+      seam_position: 'back',
+      brim_type: 'no_brim',
+      enable_prime_tower: '0',
+      top_surface_speed: '30', // image face (= vertical's outer-wall speed)
+      internal_solid_infill_speed: '45',
+      sparse_infill_speed: '45',
+      gap_infill_speed: '80', // slowed for even internal fill (light-path)
+      initial_layer_speed: '15',
+      initial_layer_infill_speed: '15',
+      travel_speed: '80',
+      // inherited from the genuine solid-infill base export — not lithophane-specific, but they DO
+      // deviate from the stock preset, so the convention pins them too (regenerate the base → update these)
+      wall_loops: '3',
+      top_shell_thickness: '0',
+      top_color_penetration_layers: '3',
+      // (outer/inner wall ACCELERATION were reverted to the stock default — follow the preset, so absent)
+    }
+    const flatReg = new Set((cfg.different_settings_to_system[0] as string).split(';'))
+    for (const [k, v] of Object.entries(flatOverrides)) {
+      const actual = Array.isArray(cfg[k]) ? cfg[k][0] : cfg[k]
+      expect(actual).toBe(v) // value
+      expect(flatReg.has(k)).toBe(true) // registered, or it reverts on import
+    }
+    expect(flatReg.has('layer_height')).toBe(true) // our layer-height override (added by projectConfigFor)
     // no filament changes → no tool-change rows in the custom gcode
     expect(strFromU8(files['Metadata/custom_gcode_per_layer.xml'])).not.toContain('tool_change')
   })
@@ -256,7 +299,7 @@ describe('end to end', () => {
         plan: p.plan,
         filaments: exportFilaments(s),
         print: s.print,
-        template: DEFAULT_LITHOPHANE_TEMPLATE,
+        template: DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
         sizeMm: [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx],
         extras: [{ mesh: border, name: 'Framed (border)' }],
         groups: [[0, 1]],
@@ -321,7 +364,7 @@ describe('end to end', () => {
     // still a single filament slot (the frame reuses the lithophane material)
     expect(exportFilaments(s)).toHaveLength(1)
     // the three Bambu loader rules still hold
-    expect(wrapper).toContain(`name="Application">${DEFAULT_LITHOPHANE_TEMPLATE.application}<`)
+    expect(wrapper).toContain(`name="Application">${DEFAULT_LITHOPHANE_FLAT_TEMPLATE.application}<`)
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     expect(files['Metadata/project_settings.config']).toBeDefined()
 
@@ -441,7 +484,7 @@ describe('end to end', () => {
       plan: p.plan,
       filaments: exportFilaments(s),
       print: s.print,
-      template: DEFAULT_LITHOPHANE_TEMPLATE,
+      template: DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
       sizeMm: [(g.cols - 1) * g.mmPerPx, (g.rows - 1) * g.mmPerPx] as [number, number],
     }
     const omitted = unzipSync(write3mf(common))
@@ -467,6 +510,29 @@ describe('end to end', () => {
     // independent of the relief pitch (Model Detail doesn't drive lithophanes): a non-default pitchMm
     // still yields the nozzle-derived 0.2, not the relief grid
     expect(lithophanePitch({ ...print, nozzleMm: 0.4, pitchMm: 0.15 })).toBeCloseTo(0.2, 6)
+    // flat is independent of the layer height too — thickness is in Z, resolved continuously by the layers
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4, layerMm: 0.08 }, false)).toBeCloseTo(0.2, 6)
+  })
+
+  it('lithophanePitch refines to the layer height when printing vertically', () => {
+    const print = defaultSettings().print
+    // vertical: the standing image axis is built up in Z one layer at a time, so a layer finer than
+    // half-nozzle must drive the mesh (else the 0.2 mm grid under-samples what 0.08/0.12 mm layers print)
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4, layerMm: 0.08 }, true)).toBeCloseTo(0.08, 6)
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4, layerMm: 0.12 }, true)).toBeCloseTo(0.12, 6)
+    // but it never COARSENS past the nozzle-bound grid: a layer thicker than half-nozzle still meshes at
+    // 0.2 (the in-plane axis is still nozzle-limited)
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4, layerMm: 0.28 }, true)).toBeCloseTo(0.2, 6)
+    // ...and it never REFINES past the floor (nozzle × 0.2 = 0.08 for a 0.4 nozzle): a very fine layer
+    // height clamps there so the isotropic grid can't balloon the triangle count / OOM the tab
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4, layerMm: 0.04 }, true)).toBeCloseTo(0.08, 6)
+    expect(lithophanePitch({ ...print, nozzleMm: 0.4, layerMm: 0.02 }, true)).toBeCloseTo(0.08, 6)
+    // the floor scales with the nozzle (a 0.6 nozzle floors at 0.12), so it tracks printable detail
+    expect(lithophanePitch({ ...print, nozzleMm: 0.6, layerMm: 0.04 }, true)).toBeCloseTo(0.12, 6)
+    // ...but never below the ABSOLUTE 0.08 mm backstop: a fine 0.2 nozzle's fraction alone would reach
+    // 0.04 mm (quadrupling the triangle count), so it clamps to 0.08 instead — the OOM guard holds for
+    // every nozzle, not just 0.4
+    expect(lithophanePitch({ ...print, nozzleMm: 0.2, layerMm: 0.04 }, true)).toBeCloseTo(0.08, 6)
   })
 
   it('slope-limits the lithophane surface, and only the lithophane surface', () => {
@@ -575,6 +641,30 @@ describe('vertical lithophane assembly', () => {
       const c = checkManifold(m)
       expect(c.bad).toBe(0)
       // positive signed volume → wound outward (a reflected/inside-out part would go negative)
+      expect(c.volume).toBeGreaterThan(0)
+    }
+  })
+
+  it('stays watertight at the refined (layer-height) vertical pitch', () => {
+    // The coarse fixture above pins the assembly's geometry; this one guards the MESHER at the dense
+    // grid the feature actually exports — vertical meshes as fine as the layer height (lithophanePitch),
+    // far below the half-nozzle 0.2 mm. A small footprint keeps the triangle count bounded.
+    const s = defaultSettings()
+    s.mode = 'lithophane'
+    s.lithophane = { ...s.lithophane, vertical: true }
+    s.print = { ...s.print, layerMm: 0.08 }
+    const pitch = lithophanePitch(s.print, true)
+    expect(pitch).toBeCloseTo(0.08, 6) // genuinely refined below the half-nozzle 0.2 mm grid
+    const g = gridFor(60, 40, 12, pitch, Infinity, true) // ~12 mm-tall panel at 0.08 mm
+    // a diagonal grey gradient → a non-flat sloped surface (not a trivial slab)
+    const data = new Uint8Array(g.cols * g.rows)
+    for (let y = 0; y < g.rows; y++)
+      for (let x = 0; x < g.cols; x++) data[y * g.cols + x] = ((x + y) * 3) & 0xff
+    const p = process({ w: g.cols, h: g.rows, data }, s, g.mmPerPx)
+    const a = buildVerticalAssembly(p.adjusted, g.cols, g.rows, s, g.mmPerPx)
+    for (const m of [a.panel, ...a.scaffolds]) {
+      const c = checkManifold(m)
+      expect(c.bad).toBe(0)
       expect(c.volume).toBeGreaterThan(0)
     }
   })
@@ -719,7 +809,7 @@ describe('vertical lithophane assembly', () => {
         plan: p.plan,
         filaments: exportFilaments(s),
         print: s.print,
-        template: DEFAULT_LITHOPHANE_TEMPLATE,
+        template: DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
         sizeMm: a.sizeMm,
         extras: [
           { mesh: a.border!, name: 'V (border)' },
@@ -754,7 +844,9 @@ describe('vertical lithophane assembly', () => {
       .flatMap((xml) => xml.match(/p:UUID="([^"]+)"/g) ?? [])
       .map((m) => m.slice(8, -1))
     expect(new Set(uuids).size).toBe(uuids.length)
-    expect(wrapper).toContain(`name="Application">${DEFAULT_LITHOPHANE_TEMPLATE.application}<`)
+    expect(wrapper).toContain(
+      `name="Application">${DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE.application}<`,
+    )
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     expect(files['Metadata/project_settings.config']).toBeDefined()
   })
@@ -772,7 +864,7 @@ describe('vertical lithophane assembly', () => {
         plan: process({ w: 4, h: 4, data: new Uint8Array(16).fill(128) }, s, 0.2).plan,
         filaments: exportFilaments(s),
         print: s.print,
-        template: DEFAULT_LITHOPHANE_TEMPLATE,
+        template: DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
         sizeMm: a.sizeMm,
         extras,
       }),
@@ -799,9 +891,44 @@ describe('vertical lithophane assembly', () => {
     expect(new Set(uuids).size).toBe(uuids.length)
     // one material, and the three Bambu loader rules
     expect(exportFilaments(s)).toHaveLength(1)
-    expect(wrapper).toContain(`name="Application">${DEFAULT_LITHOPHANE_TEMPLATE.application}<`)
+    expect(wrapper).toContain(
+      `name="Application">${DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE.application}<`,
+    )
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     expect(files['Metadata/project_settings.config']).toBeDefined()
+    // The VERTICAL template is the MML base with 100% solid infill, a back seam, and slow lithophane
+    // speeds (image face = the OUTER WALL standing up) as deliberate overrides.
+    //
+    // CONVENTION (see CLAUDE.md § 3MF export): assert EVERY setting this template deliberately overrides
+    // from the stock preset — value AND its different_settings_to_system registration (unregistered =
+    // snaps back on import) — and NEVER a value that just matches the preset default (top_shell_layers 5,
+    // bridge: preset defaults, so absent here). Array-valued speeds compare element [0].
+    const cfg = JSON.parse(strFromU8(files['Metadata/project_settings.config']))
+    const vertOverrides: Record<string, string> = {
+      sparse_infill_density: '100%',
+      skin_infill_density: '100%',
+      skeleton_infill_density: '100%',
+      sparse_infill_pattern: 'zig-zag', // Bambu's internal name for "Rectilinear"
+      seam_position: 'back',
+      brim_type: 'no_brim',
+      enable_prime_tower: '0',
+      outer_wall_speed: '45', // image face
+      inner_wall_speed: '45',
+      top_surface_speed: '45',
+      internal_solid_infill_speed: '45',
+      sparse_infill_speed: '45',
+      gap_infill_speed: '80', // slowed for even internal fill (light-path)
+      initial_layer_speed: '15',
+      initial_layer_infill_speed: '15',
+      travel_speed: '80',
+    }
+    const vReg = new Set((cfg.different_settings_to_system[0] as string).split(';'))
+    for (const [k, v] of Object.entries(vertOverrides)) {
+      const actual = Array.isArray(cfg[k]) ? cfg[k][0] : cfg[k]
+      expect(actual).toBe(v) // value
+      expect(vReg.has(k)).toBe(true) // registered, or it reverts on import
+    }
+    expect(vReg.has('layer_height')).toBe(true) // our layer-height override (added by projectConfigFor)
   })
 
   it('reserves only the real panel thickness in X when no border (centered, not over-reserved)', () => {
@@ -870,7 +997,7 @@ describe('vertical lithophane assembly', () => {
       plan: process({ w: 4, h: 4, data: new Uint8Array(16).fill(128) }, s, 0.2).plan,
       filaments: exportFilaments(s),
       print: s.print,
-      template: DEFAULT_LITHOPHANE_TEMPLATE,
+      template: DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
       sizeMm: a.sizeMm,
       extras: [{ mesh: a.scaffolds[0], name: 'V (left scaffold)' }], // 2 meshes total (indices 0,1)
     }

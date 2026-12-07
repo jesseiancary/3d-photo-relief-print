@@ -85,6 +85,20 @@ export const NOZZLE_OPTIONS = [0.2, 0.4, 0.6] as const
 // (fewer triangles). Raise toward 1.0 for even fewer triangles at some loss of edge smoothness.
 export const LITHO_PITCH_PER_NOZZLE = 0.5
 
+// Floor on a VERTICAL lithophane's mesh pitch. Vertical prints mesh as fine as the layer height so the
+// standing (Z) axis isn't under-sampled (see lithophanePitch), but the grid is isotropic, so a very fine
+// layer refines BOTH axes and the triangle count grows ~quadratically. The floor is the LARGER of a
+// nozzle fraction (0.2 → 0.08 mm on a 0.4 nozzle, coarser on bigger nozzles) and the absolute
+// LITHO_VERTICAL_PITCH_FLOOR_MM below. The absolute term is load-bearing: the nozzle fraction ALONE would
+// let a fine 0.2 mm nozzle drop the pitch to 0.04 mm and quadruple the triangle count, so the floor
+// backstops it. Both sit below the finest practical layer height, so a normal print is never coarsened.
+// NB this bounds the per-axis PITCH, not the absolute triangle count — a very large panel is still heavy;
+// a true triangle/row budget (see the anisotropic-grid note in lithophanePitch) would be the real cap.
+export const LITHO_VERTICAL_PITCH_FLOOR_PER_NOZZLE = 0.2
+// Absolute minimum vertical mesh pitch (mm), independent of nozzle — backstops the per-nozzle floor so a
+// fine nozzle + fine layer can't drive the pitch (and triangle count) arbitrarily small.
+export const LITHO_VERTICAL_PITCH_FLOOR_MM = 0.08
+
 // Fallback bed size (mm) when no printer profile is selected. A single value = a square bed; it drives
 // the oversize warning and the 3MF plate centering (bed center = DEFAULT_BED_MM / 2). A selected
 // PrinterProfile.bedMm overrides it. 256 matches the X1/P-series plate the default template targets.

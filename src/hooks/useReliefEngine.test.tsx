@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { defaultSettings } from '@/core/defaults'
-import { DEFAULT_TEMPLATE } from '@/core/template'
+import { DEFAULT_RELIEF_TEMPLATE } from '@/core/template'
 import { saveFile } from '@/lib/platform'
 import type { Engine } from '@/worker/client'
 import type { Response } from '@/worker/protocol'
@@ -55,7 +55,7 @@ function setup() {
   const hook = renderHook(() =>
     useReliefEngine({
       settings: defaultSettings(),
-      template: DEFAULT_TEMPLATE,
+      template: DEFAULT_RELIEF_TEMPLATE,
       say,
       clear,
       engineFactory: () => engine as unknown as Engine,

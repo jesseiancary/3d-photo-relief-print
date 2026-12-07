@@ -3,7 +3,7 @@
 #
 # Reads the hook JSON payload on stdin and formats only the edited file, so the
 # `format:check` CI gate never fails on whitespace. Prettier honours
-# .prettierignore automatically (e.g. src/core/defaultTemplate.json stays
+# .prettierignore automatically (e.g. src/core/defaultReliefTemplate.json stays
 # byte-for-byte). Parsed with node — this is a Node project, so it is always
 # present, whereas jq may not be.
 set -euo pipefail

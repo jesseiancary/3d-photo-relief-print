@@ -4,7 +4,7 @@ import { AppHeader } from '@/components/AppHeader'
 import { Hint } from '@/components/Hint'
 import { Panel } from '@/components/Panel'
 import { Segmented } from '@/components/Segmented'
-import { DEFAULT_LITHOPHANE_TEMPLATE, summarize } from '@/core/template'
+import { defaultTemplateFor, summarize } from '@/core/template'
 import { baseLayers, layerTop } from '@/core/tones'
 import { AdjustSection, computeAutoLevels } from '@/features/adjust'
 import { useCropEditor } from '@/features/crop'
@@ -51,12 +51,12 @@ export default function App({ projectId }: { projectId?: string }) {
     selectTemplate,
   } = useTemplate(say)
 
-  // In lithophane mode, export through the built-in lithophane template (100% infill, fine layers)
-  // unless the user has imported their own. A custom template always wins.
-  const effectiveTemplate =
-    settings.mode === 'lithophane' && !isCustom ? DEFAULT_LITHOPHANE_TEMPLATE : template
-  const effectiveSummary =
-    settings.mode === 'lithophane' && !isCustom ? summarize(DEFAULT_LITHOPHANE_TEMPLATE) : tpl
+  // Export through the built-in template for the current mode/orientation (relief, or the vertical /
+  // flat lithophane template per lithophane.vertical) unless the user has imported their own. A custom
+  // template always wins.
+  const builtinTemplate = defaultTemplateFor(settings)
+  const effectiveTemplate = isCustom ? template : builtinTemplate
+  const effectiveSummary = isCustom ? tpl : summarize(builtinTemplate)
 
   // Hydrating a saved project should keep its stored crop; this flag lets onImageLoad skip the reset
   // once, for the hydration load. Ordering matters: hydratingRef → onImageLoad → engine → hydration.
