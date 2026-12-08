@@ -69,10 +69,11 @@ export function process(src: Gray, s: Settings, mmPerPx: number): Processed {
     const maxGreyStep =
       range > 0 ? (Math.tan((LITHO_MAX_SLOPE_DEG * Math.PI) / 180) * mmPerPx * 255) / range : 0
     // The default 64-pass budget reaches the cap (within 8-bit rounding) down through the vertical
-    // pitch floor (LITHO_VERTICAL_PITCH_FLOOR_MM, 0.08 mm). Vertical lithophanes mesh as fine as the
-    // layer height but never finer than that floor (see lithophanePitch), and the flat path stays on
-    // the coarser half-nozzle pitch — so this slope-limit path never sees a pitch below 0.08 mm, and a
-    // coarser pitch (larger maxGreyStep) only needs fewer passes, so the budget always reaches the cap.
+    // pitch floor (LITHO_VERTICAL_PITCH_FLOOR_MM, 0.08 mm). The finest grid this runs on is a lithophane
+    // sampled at lithophanePitch(..., true) — the vertical export mesh, and now (handler.ts) the flat
+    // PREVIEW too, since the preview samples at that fine pitch for both orientations. That pitch is
+    // floored at 0.08 mm (see lithophanePitch), so this slope-limit path never sees a pitch below it, and
+    // a coarser pitch (larger maxGreyStep) only needs fewer passes, so the budget always reaches the cap.
     return {
       plan: planLithophane(s.lithophane, s.print),
       adjusted: range > 0 ? slopeLimit(adjusted, maxGreyStep) : adjusted,

@@ -254,6 +254,51 @@ describe('createHandler', () => {
     expect(cropP.widthMm).toBeCloseTo(fullP.widthMm / 2, 0) // ~half the width
   })
 
+  it('previews a flat lithophane at the same sampling density as a vertical one', () => {
+    // The displayed bitmap is sampled at the vertical (fine) pitch for BOTH orientations, so switching
+    // flat↔vertical no longer shrinks the on-screen grid (flat used to be ~2.5× coarser → smaller/fuzzier).
+    const previewFor = (vertical: boolean) => {
+      const { posts, handle } = harness()
+      handle({ kind: 'load', bitmap: fakeBitmap })
+      const s = smallSettings()
+      s.mode = 'lithophane'
+      s.lithophane = { ...s.lithophane, vertical }
+      handle({ kind: 'preview', reqId: 1, settings: s })
+      const p = posts.find((x) => x.kind === 'preview')
+      if (p?.kind !== 'preview') throw new Error('no lithophane preview')
+      return p
+    }
+    const flat = previewFor(false)
+    const vert = previewFor(true)
+    expect(flat.cols).toBe(vert.cols)
+    expect(flat.rows).toBe(vert.rows)
+  }, 15000)
+
+  it('keeps a flat lithophane preview size on the export pitch (matches the export footprint)', () => {
+    // The preview grid is now finer than the flat export mesh, but the POSTED physical size must still
+    // come from `full` (the export pitch) so the size readout matches what gets sliced. Compare the
+    // previewed footprint against the real export's sizeMm for identical settings.
+    const s = smallSettings()
+    s.mode = 'lithophane'
+
+    const pv = harness()
+    pv.handle({ kind: 'load', bitmap: fakeBitmap })
+    pv.handle({ kind: 'preview', reqId: 1, settings: s })
+    const preview = pv.posts.find((x) => x.kind === 'preview')
+    if (preview?.kind !== 'preview') throw new Error('no preview')
+
+    const ex = harness()
+    ex.handle({ kind: 'load', bitmap: fakeBitmap })
+    ex.handle({ kind: 'export', reqId: 2, settings: s, title: 'l', template: null, bedMm: 256 })
+    const exported = ex.posts.find((x) => x.kind === 'exported')
+    if (exported?.kind !== 'exported') throw new Error('no export')
+
+    expect(preview.widthMm).toBeCloseTo(exported.sizeMm[0], 6)
+    expect(preview.heightMm).toBeCloseTo(exported.sizeMm[1], 6)
+    // ...and the finer preview grid carries strictly more samples than the coarse export mesh would.
+    expect(preview.rows).toBeGreaterThan(Math.round((s.print.heightIn * 25.4) / 0.2))
+  }, 15000)
+
   it('reports the full requested height for a lithophane (vertex span, no pitch shortfall)', () => {
     const { posts, handle } = harness()
     handle({ kind: 'load', bitmap: fakeBitmap })
