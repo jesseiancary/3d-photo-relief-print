@@ -109,7 +109,18 @@ export function createHandler(post: Post, deps: HandlerDeps = {}) {
         if (!source) return
         const rect = cropRect(source, s.crop)
         const full = gridFor(rect.sw, rect.sh, heightMm, pitch, Infinity, litho)
-        const g = gridFor(rect.sw, rect.sh, heightMm, pitch, PREVIEW_ROWS, litho)
+        // Sample the DISPLAYED bitmap finely regardless of the export mesh pitch. A flat litho meshes
+        // at the lean half-nozzle pitch (in-plane detail is nozzle-bound), which under-samples the
+        // on-screen image vs. vertical's layer-height pitch — smaller, fuzzier for no real reason. The
+        // preview is just backlit grey, so sample it at the vertical (fine) pitch for BOTH orientations:
+        // flat and vertical now preview at the same density. This intentionally shows slightly finer XY
+        // detail than the flat mesh carries — closer to the print's truth; don't "fix" it back. `full`
+        // (above) stays on the export pitch so the border decision and posted size still match the export.
+        // Only the flat litho pitch actually changes here (vertical `pitch` is already the fine pitch, and
+        // relief previewPitch === pitch === s.print.pitchMm); the cost is that a flat litho preview now
+        // runs process()'s slope-limiter on the finer grid — the same per-preview cost vertical already pays.
+        const previewPitch = litho ? lithophanePitch(s.print, true) : pitch
+        const g = gridFor(rect.sw, rect.sh, heightMm, previewPitch, PREVIEW_ROWS, litho)
         const src = grayAt(g.cols, g.rows, rect)
         const p = process(src, s, g.mmPerPx)
         const hist = histogram(src)
