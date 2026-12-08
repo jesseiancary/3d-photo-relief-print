@@ -65,8 +65,8 @@ template had them (unused by the print). See `projectConfigFor()` in `src/core/t
 There are three built-in templates, selected by mode/orientation in `defaultTemplateFor()`
 (`src/core/template.ts`): `src/core/defaultReliefTemplate.json` (relief; Bambu Lab P2S 0.4 nozzle,
 0.08 mm, 100% infill, 1 wall), `src/core/defaultLithophaneVertical.json` (standing lithophane;
-authored on the `0.20mm Standard @BBL P2S` preset with 16 registered overrides — 100% solid infill,
-back seam, no brim/prime tower, zig-zag infill, slow lithophane speeds), and
+authored on the `0.20mm Standard @BBL P2S` preset with 15 registered overrides — 100% solid infill,
+back seam, no brim, zig-zag infill, slow lithophane speeds; prime tower follows the preset), and
 `src/core/defaultLithophaneFlat.json` (flat lithophane; a genuine solid-infill export — 100% infill +
 8 top shells over a slow top surface, all registered). All three are real Bambu P2S projects. **Any
 key that deviates from the named preset must be listed in `different_settings_to_system` or Bambu

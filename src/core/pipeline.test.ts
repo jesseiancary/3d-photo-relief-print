@@ -251,8 +251,6 @@ describe('end to end', () => {
       top_shell_layers: '8',
       sparse_infill_pattern: 'zig-zag', // Bambu's internal name for "Rectilinear"
       seam_position: 'back',
-      brim_type: 'no_brim',
-      enable_prime_tower: '0',
       top_surface_speed: '30', // image face (= vertical's outer-wall speed)
       internal_solid_infill_speed: '45',
       sparse_infill_speed: '45',
@@ -936,7 +934,6 @@ describe('vertical lithophane assembly', () => {
       sparse_infill_pattern: 'zig-zag', // Bambu's internal name for "Rectilinear"
       seam_position: 'back',
       brim_type: 'no_brim',
-      enable_prime_tower: '0',
       outer_wall_speed: '45', // image face
       inner_wall_speed: '45',
       top_surface_speed: '45',

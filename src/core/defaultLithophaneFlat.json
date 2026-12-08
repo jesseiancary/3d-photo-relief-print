@@ -51,7 +51,7 @@
    "50"
   ],
   "brim_object_gap": "0.1",
-  "brim_type": "no_brim",
+  "brim_type": "auto_brim",
   "brim_width": "5",
   "chamber_temperatures": [
    "0",
@@ -159,7 +159,7 @@
    "50"
   ],
   "different_settings_to_system": [
-   "brim_type;enable_prime_tower;gap_infill_speed;initial_layer_infill_speed;initial_layer_speed;internal_solid_infill_speed;layer_height;seam_position;skeleton_infill_density;skin_infill_density;sparse_infill_density;sparse_infill_pattern;sparse_infill_speed;top_color_penetration_layers;top_shell_layers;top_shell_thickness;top_surface_speed;travel_speed;wall_loops",
+   "gap_infill_speed;initial_layer_infill_speed;initial_layer_speed;internal_solid_infill_speed;layer_height;seam_position;skeleton_infill_density;skin_infill_density;sparse_infill_density;sparse_infill_pattern;sparse_infill_speed;top_color_penetration_layers;top_shell_layers;top_shell_thickness;top_surface_speed;travel_speed;wall_loops",
    "",
    "",
    ""
@@ -204,7 +204,7 @@
    "0",
    "0"
   ],
-  "enable_prime_tower": "0",
+  "enable_prime_tower": "1",
   "enable_support": "0",
   "enable_support_ironing": "0",
   "enable_tower_interface_features": "0",

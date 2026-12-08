@@ -163,11 +163,12 @@ export const DEFAULT_RELIEF_TEMPLATE: SlicerTemplate = {
 }
 
 /** Built-in template for VERTICAL lithophane exports: the MakerWorld-reference Bambu P2S project on the
- *  stock `0.20mm Standard @BBL P2S` preset, carrying 16 deliberate overrides — 100% solid infill
- *  (`sparse`/`skin`/`skeleton_infill_density`), `seam_position: back`, `brim_type: no_brim`,
- *  `enable_prime_tower: 0`, zig-zag (Rectilinear) infill pattern, and slow lithophane speeds (outer/inner
- *  wall + top surface 45, internal-solid/sparse infill 45, gap infill 80, initial layer 15, travel 80).
- *  Each deviates from the preset, so all 16 are listed in `different_settings_to_system` and Bambu keeps
+ *  stock `0.20mm Standard @BBL P2S` preset, carrying 15 deliberate overrides — 100% solid infill
+ *  (`sparse`/`skin`/`skeleton_infill_density`), `seam_position: back`, `brim_type: no_brim`, zig-zag
+ *  (Rectilinear) infill pattern, and slow lithophane speeds (outer/inner wall + top surface 45,
+ *  internal-solid/sparse infill 45, gap infill 80, initial layer 15, travel 80). `enable_prime_tower` is
+ *  no longer overridden — it follows the preset (inert for a single-material print: no tool changes → no
+ *  tower). Each deviates from the preset, so all 15 are listed in `different_settings_to_system` and Bambu keeps
  *  them on import instead of snapping them to the preset defaults; `projectConfigFor` additionally
  *  registers the layer heights (see it — unregistered keys revert). Single translucent material; only
  *  slot 0 is recolored. */
