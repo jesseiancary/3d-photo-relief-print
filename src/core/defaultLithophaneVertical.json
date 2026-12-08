@@ -198,7 +198,7 @@
    "0",
    "0"
   ],
-  "enable_prime_tower": "0",
+  "enable_prime_tower": "1",
   "enable_support": "0",
   "enable_support_ironing": "0",
   "enable_tower_interface_features": "0",
@@ -1840,7 +1840,7 @@
    "Auto Lift"
   ],
   "different_settings_to_system": [
-   "brim_type;enable_prime_tower;gap_infill_speed;initial_layer_infill_speed;initial_layer_speed;inner_wall_speed;internal_solid_infill_speed;outer_wall_speed;seam_position;skeleton_infill_density;skin_infill_density;sparse_infill_density;sparse_infill_pattern;sparse_infill_speed;top_surface_speed;travel_speed",
+   "brim_type;gap_infill_speed;initial_layer_infill_speed;initial_layer_speed;inner_wall_speed;internal_solid_infill_speed;outer_wall_speed;seam_position;skeleton_infill_density;skin_infill_density;sparse_infill_density;sparse_infill_pattern;sparse_infill_speed;top_surface_speed;travel_speed",
    "",
    "",
    ""
