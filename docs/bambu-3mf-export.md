@@ -42,8 +42,20 @@ So the app doesn't generate config. It reuses a **slicer template**: a real proj
 from their slicer (`File → Save Project`). At export we change only what depends on the photo:
 
 - recolor the first N filament slots to the stack (`filament_colour`),
-- set `layer_height` / `initial_layer_print_height` to ours so the swap heights land on layer
-  boundaries,
+- select the layer-height quality preset and bundle its per-height settings: for the built-in P2S
+  templates, the layer-height dropdown sets `print_settings_id` to the matching `X.XXmm High Quality
+@BBL P2S` preset, writes `layer_height` / `initial_layer_print_height` (the mesh is built to that
+  height + a fixed 0.2 mm first layer, so swap heights land on layer boundaries), and copies in that
+  preset's per-height tunings — the `QUALITY_DELTA` table in `template.ts` (shell layers, wall/infill/
+  overhang speeds, color-penetration layers, …, the 14 keys that actually differ between the four
+  quality presets and can affect the print), extracted from real exports. Keys gated off in every
+  built-in template (`support_*` under `enable_support: 0`, `ironing_flow` under `ironing_type: no
+ironing`) are excluded as inert. All bundled keys are registered in `different_settings_to_system`
+  so the file slices with the exact values even if the installed preset differs or is missing; keys a
+  template already registers deliberately (lithophane slow speeds, flat top-shell choices) are
+  skipped so the bundle can't clobber them. For a **custom imported** template — whose preset we
+  can't know — we only force `layer_height` / `initial_layer_print_height` (no delta), as below, to
+  keep the swaps aligned.
 - copy the template's `Application` tag onto the model.
 
 Everything else — machine G-code, bed shape, temperatures, the whole schema — comes straight from a
@@ -52,14 +64,23 @@ template had them (unused by the print). See `projectConfigFor()` in `src/core/t
 
 There are three built-in templates, selected by mode/orientation in `defaultTemplateFor()`
 (`src/core/template.ts`): `src/core/defaultReliefTemplate.json` (relief; Bambu Lab P2S 0.4 nozzle,
-0.08 mm, 100% infill, 1 wall), `src/core/defaultLithophaneVertical.json` (standing lithophane; stock
-`0.20mm Standard @BBL P2S` preset with 16 registered overrides — 100% solid infill, back seam, no
-brim/prime tower, zig-zag infill, slow lithophane speeds), and `src/core/defaultLithophaneFlat.json`
-(flat lithophane; a genuine solid-infill export — 100% infill + 8 top shells over a slow top surface,
-all registered). All three are real Bambu P2S projects. **Any key that deviates from the named preset must
-be listed in `different_settings_to_system` or Bambu reverts it to the preset value on import** — the
-same rule that forces `projectConfigFor` to register our layer heights. Users import their own for a different printer via the Slicer template panel;
-`parseTemplate()` extracts the config + Application tag from any saved project 3MF.
+0.08 mm, 100% infill, 1 wall), `src/core/defaultLithophaneVertical.json` (standing lithophane;
+authored on the `0.20mm Standard @BBL P2S` preset with 16 registered overrides — 100% solid infill,
+back seam, no brim/prime tower, zig-zag infill, slow lithophane speeds), and
+`src/core/defaultLithophaneFlat.json` (flat lithophane; a genuine solid-infill export — 100% infill +
+8 top shells over a slow top surface, all registered). All three are real Bambu P2S projects. **Any
+key that deviates from the named preset must be listed in `different_settings_to_system` or Bambu
+reverts it to the preset value on import.** Note the layer-height dropdown repoints the `builtin`
+templates (including these two lithophane ones, authored on Standard) onto the `X.XXmm High Quality
+@BBL P2S` family at export via `print_settings_id`, and bundles that preset's per-height tunings
+(`QUALITY_DELTA`) as registered overrides (see `QUALITY_LEVELS` / `projectConfigFor`): the templates'
+own registered overrides are absolute values and survive the repoint, and the per-height delta is
+written+registered too, so the only keys that follow the High Quality preset are those identical
+across all four heights — which is the intended quality-family switch. Delta keys a lithophane
+template already pins (its slow speeds, flat's top shells) are skipped, so those are preserved. Users
+import their own for a different printer via the Slicer template panel; `parseTemplate()` extracts the
+config + Application tag from any saved project 3MF (no `builtin` flag → layer heights forced, no
+delta bundled).
 
 ## Other gotchas
 
@@ -67,10 +88,12 @@ same rule that forces `projectConfigFor` to register our layer heights. Users im
   reverts them.** `project_settings.config` is a full snapshot, but on import Bambu reloads the
   named presets (`print_settings_id`, etc.) and only keeps as user overrides the keys named in
   `different_settings_to_system`. Any key that isn't listed snaps back to the preset's value —
-  so writing `layer_height` / `initial_layer_print_height` into the config isn't enough on its
-  own; they must also be added to that array's **process slot (index 0)**. The array is
-  `[process, filament×N, printer]`. `projectConfigFor()` registers our two layer-height keys
-  there. (Filament colors are exempt — Bambu applies `filament_colour` as a project/extruder
+  so writing a key into the config isn't enough on its own; it must also be added to that array's
+  **process slot (index 0)**. The array is `[process, filament×N, printer]`. For a **custom**
+  template `projectConfigFor()` registers our two layer-height keys there; for the **built-in**
+  templates it registers the layer heights **plus** the selected quality preset's per-height delta
+  (`QUALITY_DELTA`), and names that preset via `print_settings_id` — so the bundled values stick on
+  import. (Filament colors are exempt — Bambu applies `filament_colour` as a project/extruder
   assignment that survives without an override entry.)
 - **`[Content_Types].xml` must not declare `project_settings.config` as `application/xml`.** It's JSON.
   If declared as XML, the loader XML-parses JSON, fails, and drops all config — same "geometry only"

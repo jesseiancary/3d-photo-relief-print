@@ -1,4 +1,5 @@
 import { defaultSettings as buildDefaults, newId } from './defaults'
+import { QUALITY_FIRST_LAYER_MM, snapQualityLayer } from './template'
 import type { Filament, Settings } from './types'
 
 /**
@@ -7,9 +8,17 @@ import type { Filament, Settings } from './types'
  * (useSettings) and the server mappers both use it to load tolerantly.
  */
 export function mergeSettings(defaultSettings: Settings, settings: Partial<Settings>): Settings {
+  const print = { ...defaultSettings.print, ...settings.print }
   return {
     mode: settings.mode ?? defaultSettings.mode,
-    print: { ...defaultSettings.print, ...settings.print },
+    // The layer-height dropdown is now the only control: pin firstLayerMm to the inherited 0.2 mm
+    // preset first layer, and snap layerMm to the nearest quality value so a stale free-input value
+    // can't name a non-existent preset or slice at a height the mesh wasn't built for.
+    print: {
+      ...print,
+      firstLayerMm: QUALITY_FIRST_LAYER_MM,
+      layerMm: snapQualityLayer(print.layerMm),
+    },
     adjust: { ...defaultSettings.adjust, ...settings.adjust },
     tones: { ...defaultSettings.tones, ...settings.tones },
     crop: { ...defaultSettings.crop, ...settings.crop },

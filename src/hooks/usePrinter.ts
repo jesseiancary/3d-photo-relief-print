@@ -2,6 +2,7 @@ import { useSession } from 'next-auth/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { DEFAULT_BED_MM } from '@/core/defaults'
+import { QUALITY_FIRST_LAYER_MM, snapQualityLayer } from '@/core/template'
 import type { PrintSettings } from '@/core/types'
 import type { PrinterProfileDTO } from '@/lib/library-types'
 import { libraryApi } from '@/lib/store'
@@ -95,8 +96,11 @@ export function usePrinter(applyPrint: (patch: Partial<PrintSettings>) => void, 
       persistPrinterId(id)
       setBedMm(p.bedMm)
       applyPrintRef.current({
-        layerMm: p.layerMm,
-        firstLayerMm: p.firstLayerMm,
+        // snap to a quality value (a profile may store an old free-input height) so export names a
+        // real preset; firstLayerMm is no longer user-controlled (the preset supplies 0.2) — pin it
+        // rather than adopt a profile's possibly-stale value, so the mesh stays aligned.
+        layerMm: snapQualityLayer(p.layerMm),
+        firstLayerMm: QUALITY_FIRST_LAYER_MM,
         pitchMm: p.pitchMm,
         nozzleMm: p.nozzleMm,
         cornerRadius: p.cornerRadius,

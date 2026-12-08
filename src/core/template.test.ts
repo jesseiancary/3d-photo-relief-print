@@ -8,6 +8,7 @@ import {
   DEFAULT_RELIEF_TEMPLATE,
   parseTemplate,
   projectConfigFor,
+  snapQualityLayer,
   summarize,
   type SlicerTemplate,
 } from './template'
@@ -91,20 +92,50 @@ describe('summarize', () => {
   })
 })
 
+describe('snapQualityLayer', () => {
+  it('maps any layer height to the nearest selectable quality value', () => {
+    // exact values pass through
+    expect(snapQualityLayer(0.08)).toBe(0.08)
+    expect(snapQualityLayer(0.2)).toBe(0.2)
+    // off-grid values snap to the nearest; a non-quality value must never reach export (it would
+    // name a non-existent "0.XXmm High Quality @BBL P2S" preset)
+    expect(snapQualityLayer(0.13)).toBe(0.12)
+    expect(snapQualityLayer(0.15)).toBe(0.16)
+    expect(snapQualityLayer(0.3)).toBe(0.2) // beyond the top clamps to the max
+    expect(snapQualityLayer(0.02)).toBe(0.08) // below the floor clamps to the min
+    // a near-equidistant value lands on one of the two neighbours — always a real quality value
+    expect([0.08, 0.12]).toContain(snapQualityLayer(0.1))
+  })
+})
+
 describe('projectConfigFor', () => {
   const p = defaultSettings().print
 
-  it('recolors the first N slots and forces layer heights, registering the overrides', () => {
+  it('recolors the first N slots and inherits the layer-height preset (built-in template)', () => {
     const filaments = filFromPresets([0, 1, 3])
-    const { text, warning } = projectConfigFor(DEFAULT_RELIEF_TEMPLATE, filaments, p)
+    // Use 0.16, which DIFFERS from the relief template's own print_settings_id ("0.08mm High
+    // Quality @BBL P2S"), so this genuinely tests our reassignment — a 0.08 case would pass even if
+    // the assignment were removed, since the fixture already carries that value.
+    const { text, warning } = projectConfigFor(DEFAULT_RELIEF_TEMPLATE, filaments, {
+      ...p,
+      layerMm: 0.16,
+    })
     const c = JSON.parse(text)
     expect(warning).toBeUndefined()
     expect((c.filament_colour as string[])[0]).toBe(filaments[0].color.toUpperCase())
-    expect(c.layer_height).toBe(String(p.layerMm))
-    expect(c.initial_layer_print_height).toBe(String(p.firstLayerMm))
-    const diff0: string = c.different_settings_to_system[0]
-    expect(diff0.split(';')).toContain('layer_height')
-    expect(diff0.split(';')).toContain('initial_layer_print_height')
+    // a built-in template names the matching preset and bundles its per-height settings as
+    // registered overrides: layer heights written + registered, plus the delta (e.g. the 0.16
+    // bottom_shell_layers = 4) that the relief template doesn't already pin.
+    expect(c.print_settings_id).toBe('0.16mm High Quality @BBL P2S')
+    expect(c.layer_height).toBe('0.16')
+    expect(c.initial_layer_print_height).toBe('0.2')
+    const diff0 = new Set((c.different_settings_to_system[0] as string).split(';'))
+    expect(diff0.has('layer_height')).toBe(true)
+    expect(diff0.has('initial_layer_print_height')).toBe(true)
+    expect(c.bottom_shell_layers).toBe('4') // 0.16 delta, bundled
+    expect(c.top_shell_layers).toBe('6') // 0.16 delta, bundled
+    expect(diff0.has('bottom_shell_layers')).toBe(true)
+    expect(diff0.has('top_shell_layers')).toBe(true)
   })
 
   it('warns when the stack has more filaments than the template has slots', () => {

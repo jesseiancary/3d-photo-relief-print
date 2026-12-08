@@ -25,7 +25,7 @@ const s = defaultSettings()
 describe('tone plan', () => {
   it('snaps the base to layer boundaries', () => {
     expect(baseLayers(s.print)).toBe(6)
-    expect(layerTop(6, s.print)).toBe(0.56)
+    expect(layerTop(6, s.print)).toBe(0.6) // 0.2 first layer + 5 × 0.08
   })
 
   it('sizes bands from TD', () => {
@@ -44,16 +44,16 @@ describe('tone plan', () => {
     expect(p.tones).toHaveLength(8)
     expect(new Set(p.tones.map((t) => t.z)).size).toBe(8)
     for (let i = 1; i < p.tones.length; i++) expect(p.tones[i].L).toBeGreaterThan(p.tones[i - 1].L)
-    expect(p.tones[0].z).toBe(0.56)
+    expect(p.tones[0].z).toBe(0.6)
     expect(p.swaps.map((w) => [w.layer, w.z, w.filament])).toEqual([
-      [7, 0.64, 1],
-      [11, 0.96, 2],
+      [7, 0.68, 1],
+      [11, 1, 2],
     ])
   })
 
   it('graphic mode gives one fully built tone per filament', () => {
     const p = planTones(fil([0, 1, 3]), s.print, { mode: 'graphic', count: 3 })
-    expect(p.tones.map((t) => t.z)).toEqual([0.56, p.bands[1].topZ, p.bands[2].topZ])
+    expect(p.tones.map((t) => t.z)).toEqual([0.6, p.bands[1].topZ, p.bands[2].topZ])
   })
 
   it('clamps the tone count to available heights and warns', () => {
