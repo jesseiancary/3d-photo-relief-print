@@ -4,6 +4,7 @@ import { Section } from '@/components/Section'
 import { Segmented } from '@/components/Segmented'
 import { Slider } from '@/components/Slider'
 import { BORDER_MAX_MM, NOZZLE_OPTIONS } from '@/core/defaults'
+import { QUALITY_FIRST_LAYER_MM, QUALITY_LAYER_HEIGHTS } from '@/core/template'
 import type { LithophaneSettings, PrintSettings } from '@/core/types'
 import type { PrinterProfileDTO, UnitsPref } from '@/lib/library-types'
 import { fromMm, MM_PER_IN, toMm, unitLabel } from '@/lib/units'
@@ -76,6 +77,13 @@ export function PrintGeometrySection({
   const nozzleOptions = (NOZZLE_OPTIONS as readonly number[]).includes(p.nozzleMm)
     ? NOZZLE_OPTIONS
     : [...NOZZLE_OPTIONS, p.nozzleMm].sort((a, b) => a - b)
+  // Same guard for the layer-height dropdown: always include the current value so the controlled
+  // <select> never silently mismatches. In practice every load path snaps layerMm to the quality
+  // set (mergeSettings / selectPrinter), so this only ever reflects an already-on-grid value — but
+  // the guard keeps the select honest if an off-grid value ever reached render.
+  const layerOptions = (QUALITY_LAYER_HEIGHTS as readonly number[]).includes(p.layerMm)
+    ? QUALITY_LAYER_HEIGHTS
+    : [...QUALITY_LAYER_HEIGHTS, p.layerMm].sort((a, b) => a - b)
   return (
     <Section title="Print Geometry">
       {printers.length > 0 && (
@@ -204,29 +212,26 @@ export function PrintGeometrySection({
           Layer Settings
         </summary>
         <div className="mt-2.5 grid gap-2.5">
-          <div className="grid grid-cols-2 gap-2.5">
-            <NumberField
+          <div className="grid min-w-0 gap-1">
+            <label htmlFor="layer-mm" className="text-label">
+              Layer Height
+            </label>
+            {/* One dropdown picks the quality: it sets the mesh layer height AND selects the matching
+                "X.XXmm High Quality @BBL P2S" preset the 3MF inherits (see projectConfigFor). The first
+                layer is fixed at 0.2 mm (every preset uses it), so set it alongside to stay aligned. */}
+            <select
               id="layer-mm"
-              label="Layer Height"
-              unit="mm"
               value={p.layerMm}
-              defaultValue={defaults.layerMm}
-              min={0.04}
-              max={0.3}
-              step={0.02}
-              onChange={(v) => v && v >= 0.04 && onChange({ layerMm: Math.min(0.3, v) })}
-            />
-            <NumberField
-              id="first-layer-mm"
-              label="First Layer"
-              unit="mm"
-              value={p.firstLayerMm}
-              defaultValue={defaults.firstLayerMm}
-              min={0.08}
-              max={0.4}
-              step={0.02}
-              onChange={(v) => v && v >= 0.08 && onChange({ firstLayerMm: Math.min(0.4, v) })}
-            />
+              onChange={(e) =>
+                onChange({ layerMm: Number(e.target.value), firstLayerMm: QUALITY_FIRST_LAYER_MM })
+              }
+            >
+              {layerOptions.map((mm) => (
+                <option key={mm} value={mm}>
+                  {mm.toFixed(2)} mm
+                </option>
+              ))}
+            </select>
           </div>
           {litho ? (
             // A lithophane's detail is bounded by the nozzle, so it meshes at a nozzle-derived pitch —
@@ -264,7 +269,8 @@ export function PrintGeometrySection({
             </div>
           )}
           <Hint>
-            The 3MF carries these layer heights and the swaps, so the slicer loads them for you.
+            The 3MF selects the matching print quality and carries the swaps, so the slicer loads
+            them for you.
           </Hint>
         </div>
       </details>

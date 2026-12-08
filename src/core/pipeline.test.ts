@@ -33,6 +33,10 @@ import {
   DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
   DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
   DEFAULT_RELIEF_TEMPLATE,
+  projectConfigFor,
+  QUALITY_DELTA,
+  QUALITY_LAYER_HEIGHTS,
+  type SlicerTemplate,
 } from './template'
 import { write3mf } from './threemf'
 import { lithophaneLevelCount, lithophaneRange, planTones, type TonePlan } from './tones'
@@ -86,18 +90,28 @@ describe('end to end', () => {
     expect(strFromU8(files['[Content_Types].xml'])).not.toContain('project_settings.config')
     const object = strFromU8(files['3D/Objects/object_1.model'])
     expect((object.match(/<triangle /g) ?? []).length).toBe(mesh.triangles.length / 3)
-    // project config is the template recolored to our stack, with our layer height
+    // project config is the template recolored to our stack, inheriting the layer-height preset
     const cfg = JSON.parse(strFromU8(files['Metadata/project_settings.config']))
     expect(cfg.filament_colour.slice(0, s.filaments.length)).toEqual(
       s.filaments.map((f) => f.color.toUpperCase()),
     )
-    expect(cfg.layer_height).toBe(String(s.print.layerMm))
-    expect(cfg.initial_layer_print_height).toBe(String(s.print.firstLayerMm))
-    // the layer heights must be registered as overrides or Bambu reverts them to the preset
+    // The built-in template names the matching quality preset and bundles its per-height settings as
+    // registered overrides (0.08 → "0.08mm High Quality @BBL P2S"). The layer heights are written +
+    // registered so the slice matches the mesh; a representative delta key (bottom_shell_layers)
+    // confirms the bundle ran. (The preset-name value equals the relief fixture's own at 0.08, so
+    // that line is a smoke check — the dropdown→preset mapping is pinned by the bundling loop below.)
+    expect(cfg.print_settings_id).toBe('0.08mm High Quality @BBL P2S')
     const overrides = (cfg.different_settings_to_system[0] as string).split(';')
+    expect(cfg.layer_height).toBe('0.08')
+    expect(cfg.initial_layer_print_height).toBe('0.2')
     expect(overrides).toContain('layer_height')
     expect(overrides).toContain('initial_layer_print_height')
-    expect(strFromU8(files['Metadata/custom_gcode_per_layer.xml'])).toContain('top_z="0.6400"')
+    expect(cfg.bottom_shell_layers).toBe('7') // 0.08 delta, bundled
+    expect(overrides).toContain('bottom_shell_layers')
+    // swap Z-heights land on layer tops built from the 0.2 mm first layer + 0.08 mm layers
+    const swapsXml = strFromU8(files['Metadata/custom_gcode_per_layer.xml'])
+    expect(swapsXml).toContain('top_z="0.6800"')
+    expect(swapsXml).toContain('top_z="0.9200"')
     expect(strFromU8(files['swap-instructions.txt'])).toContain('swap to Elegoo Silk Silver')
 
     // plain geometry export (no template) for other slicers
@@ -174,8 +188,8 @@ describe('end to end', () => {
     const s = defaultSettings()
     s.mode = 'lithophane'
     s.print.heightIn = 1
-    // 0.16 differs from the lithophane template's own 0.12, so the layer_height assertion below
-    // genuinely pins the "force our layer height" override rather than matching the template value.
+    // 0.16 differs from the lithophane template's own 0.12, so the print_settings_id assertion below
+    // genuinely pins the dropdown → preset mapping rather than matching the template's stock preset.
     s.print.layerMm = 0.16
     s.lithophane = { color: '#F0F0F0', minMm: 0.2, maxMm: 3.2, border: 0, vertical: false }
     const g = gridFor(200, 150, s.print.heightIn * 25.4, 0.2)
@@ -215,7 +229,11 @@ describe('end to end', () => {
     const cfg = JSON.parse(strFromU8(files['Metadata/project_settings.config']))
     // single translucent material: slot 0 recolored to the lithophane color
     expect(cfg.filament_colour[0]).toBe('#F0F0F0')
-    expect(cfg.layer_height).toBe('0.16') // forced to our print setting, overriding the template's
+    // the matching quality preset is named (0.16 → "0.16mm High Quality @BBL P2S") and the layer
+    // heights are bundled as registered overrides (written, not inherited)
+    expect(cfg.print_settings_id).toBe('0.16mm High Quality @BBL P2S')
+    expect(cfg.layer_height).toBe('0.16')
+    expect(cfg.initial_layer_print_height).toBe('0.2')
     // The FLAT lithophane template is a solid-infill P2S profile: 100% infill (even backlight straight
     // down through the layer stack — no grid show-through) and a smooth image-bearing top face (8 top
     // shells). The image face is the TOP here, so the careful 30 mm/s lands on top_surface; the walls
@@ -255,7 +273,14 @@ describe('end to end', () => {
       expect(actual).toBe(v) // value
       expect(flatReg.has(k)).toBe(true) // registered, or it reverts on import
     }
-    expect(flatReg.has('layer_height')).toBe(true) // our layer-height override (added by projectConfigFor)
+    // layer heights are bundled (written + registered) for the 0.16 quality preset
+    expect(flatReg.has('layer_height')).toBe(true)
+    expect(flatReg.has('initial_layer_print_height')).toBe(true)
+    // a non-skipped 0.16 delta key is bundled + registered; a key the flat template already pins
+    // (top_shell_layers = 8) is NOT clobbered by the delta's 6
+    expect(cfg.bottom_shell_layers).toBe('4')
+    expect(flatReg.has('bottom_shell_layers')).toBe(true)
+    expect(cfg.top_shell_layers).toBe('8') // flat's own value kept (delta skipped)
     // no filament changes → no tool-change rows in the custom gcode
     expect(strFromU8(files['Metadata/custom_gcode_per_layer.xml'])).not.toContain('tool_change')
   })
@@ -928,7 +953,20 @@ describe('vertical lithophane assembly', () => {
       expect(actual).toBe(v) // value
       expect(vReg.has(k)).toBe(true) // registered, or it reverts on import
     }
-    expect(vReg.has('layer_height')).toBe(true) // our layer-height override (added by projectConfigFor)
+    // the matching quality preset is named (0.08 → "0.08mm High Quality @BBL P2S") and the layer
+    // heights are bundled as registered overrides
+    expect(cfg.print_settings_id).toBe('0.08mm High Quality @BBL P2S')
+    expect(cfg.layer_height).toBe('0.08')
+    expect(cfg.initial_layer_print_height).toBe('0.2')
+    expect(vReg.has('layer_height')).toBe(true)
+    expect(vReg.has('initial_layer_print_height')).toBe(true)
+    // a non-skipped 0.08 delta key is bundled + registered; the slow lithophane speeds the vertical
+    // template pins (inner_wall_speed = 45) are NOT clobbered by the delta's 120
+    expect(cfg.bottom_shell_layers).toBe('7')
+    expect(vReg.has('bottom_shell_layers')).toBe(true)
+    expect(
+      Array.isArray(cfg.inner_wall_speed) ? cfg.inner_wall_speed[0] : cfg.inner_wall_speed,
+    ).toBe('45')
   })
 
   it('reserves only the real panel thickness in X when no border (centered, not over-reserved)', () => {
@@ -1007,5 +1045,104 @@ describe('vertical lithophane assembly', () => {
     expect(() => write3mf({ ...common, groups: [[0, 1], []] })).toThrow(/exactly once/) // empty group
     // the well-formed grouping writes fine
     expect(() => write3mf({ ...common, groups: [[0, 1]] })).not.toThrow()
+  })
+})
+
+describe('projectConfigFor layer-height inheritance', () => {
+  const { filaments, print } = defaultSettings()
+
+  it('built-in templates select the quality preset and bundle its per-height settings', () => {
+    // Every dropdown value maps to its "X.XXmm High Quality @BBL P2S" preset via print_settings_id,
+    // the layer heights are written + registered, and the preset's per-height delta is bundled as
+    // registered overrides. Preset names are hardcoded (NOT printSettingsIdFor) so the 0.2 → "0.20mm"
+    // formatting is pinned by a literal real Bambu preset name, independent of the function.
+    const expectedPreset: Record<string, string> = {
+      '0.08': '0.08mm High Quality @BBL P2S',
+      '0.12': '0.12mm High Quality @BBL P2S',
+      '0.16': '0.16mm High Quality @BBL P2S',
+      '0.2': '0.20mm High Quality @BBL P2S',
+    }
+    expect(Object.keys(expectedPreset).sort()).toEqual(
+      [...QUALITY_LAYER_HEIGHTS].map(String).sort(),
+    )
+    // literal spot-checks of two bundled delta values per height, pinned independent of QUALITY_DELTA
+    // (so a data-entry error in that table is caught, not echoed back by the test).
+    const topShellLayers: Record<string, string> = {
+      '0.08': '9',
+      '0.12': '5',
+      '0.16': '6',
+      '0.2': '5',
+    }
+    const bottomShellLayers: Record<string, string> = {
+      '0.08': '7',
+      '0.12': '5',
+      '0.16': '4',
+      '0.2': '3',
+    }
+    for (const mm of QUALITY_LAYER_HEIGHTS) {
+      const cfg = JSON.parse(
+        projectConfigFor(DEFAULT_RELIEF_TEMPLATE, filaments, { ...print, layerMm: mm }).text,
+      )
+      const reg = new Set((cfg.different_settings_to_system[0] as string).split(';'))
+      expect(cfg.print_settings_id).toBe(expectedPreset[String(mm)])
+      // layer heights are written AND registered (bundled, not inherited)
+      expect(cfg.layer_height).toBe(String(mm))
+      expect(cfg.initial_layer_print_height).toBe('0.2')
+      expect(reg.has('layer_height')).toBe(true)
+      expect(reg.has('initial_layer_print_height')).toBe(true)
+      // the relief template registers none of the delta keys, so every one is bundled + registered
+      for (const k of Object.keys(QUALITY_DELTA[String(mm)])) {
+        expect(cfg).toHaveProperty(k)
+        expect(reg.has(k)).toBe(true) // registered, or Bambu reverts it to the preset on import
+      }
+      expect(cfg.top_shell_layers).toBe(topShellLayers[String(mm)])
+      expect(cfg.bottom_shell_layers).toBe(bottomShellLayers[String(mm)])
+    }
+  })
+
+  it('a custom imported template forces layer heights but does NOT bundle the quality delta', () => {
+    // We don't know a custom preset's layer heights, so force ours + register them to keep swaps
+    // aligned; but we must NOT inject the High-Quality delta onto an unknown preset.
+    const custom: SlicerTemplate = {
+      application: 'BambuStudio-02.08.02.61',
+      config: {
+        filament_colour: ['#000000'],
+        print_settings_id: 'My Custom Preset',
+        different_settings_to_system: [''],
+      },
+    }
+    const cfg = JSON.parse(
+      projectConfigFor(custom, filaments, { ...print, layerMm: 0.12, firstLayerMm: 0.2 }).text,
+    )
+    expect(cfg.print_settings_id).toBe('My Custom Preset')
+    expect(cfg.layer_height).toBe('0.12')
+    expect(cfg.initial_layer_print_height).toBe('0.2')
+    const reg = (cfg.different_settings_to_system[0] as string).split(';')
+    expect(reg).toContain('layer_height')
+    expect(reg).toContain('initial_layer_print_height')
+    // no delta bundled: a representative delta key is neither written nor registered
+    expect(cfg).not.toHaveProperty('bottom_shell_layers')
+    expect(reg).not.toContain('bottom_shell_layers')
+  })
+
+  it('built-in classification survives the structured-clone worker boundary', () => {
+    // postMessage structured-clones the template into the worker, which BREAKS reference identity
+    // but preserves the `builtin` value flag. This guards against a regression to an identity check,
+    // which would silently reclassify every built-in as custom on the production worker path. All
+    // three built-ins use the same spread mechanism, so exercise each.
+    for (const t of [
+      DEFAULT_RELIEF_TEMPLATE,
+      DEFAULT_LITHOPHANE_FLAT_TEMPLATE,
+      DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE,
+    ]) {
+      const cloned = structuredClone(t)
+      expect(cloned).not.toBe(t) // identity gone, as it is across postMessage
+      expect(cloned.builtin).toBe(true)
+      const cfg = JSON.parse(projectConfigFor(cloned, filaments, print).text)
+      const reg = new Set((cfg.different_settings_to_system[0] as string).split(';'))
+      // the built-in bundle ran: bottom_shell_layers is a delta key ONLY the built-in branch
+      // registers (a custom-branch misclassification would never add it), so it is the discriminator.
+      expect(reg.has('bottom_shell_layers')).toBe(true)
+    }
   })
 })

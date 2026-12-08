@@ -1,3 +1,4 @@
+import { QUALITY_FIRST_LAYER_MM } from './template'
 import type { Filament, Settings } from './types'
 
 let n = 0
@@ -27,7 +28,7 @@ export const defaultSettings = (): Settings => ({
     heightIn: 8,
     baseMm: 0.56,
     layerMm: 0.08,
-    firstLayerMm: 0.16,
+    firstLayerMm: QUALITY_FIRST_LAYER_MM,
     pitchMm: 0.1,
     nozzleMm: DEFAULT_NOZZLE_MM,
     cornerRadius: 0,

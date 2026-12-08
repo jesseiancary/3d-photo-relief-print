@@ -20,8 +20,9 @@ const mini = {
   id: 'p1',
   name: 'Mini',
   bedMm: 180,
-  layerMm: 0.1,
-  firstLayerMm: 0.2,
+  layerMm: 0.13, // off-grid → snaps to the nearest quality value (0.12) on select
+  firstLayerMm: 0.16, // deliberately NOT 0.2, so the pinned-to-0.2 assertion can actually fail
+
   pitchMm: 0.15,
   nozzleMm: 0.6,
   cornerRadius: 2,
@@ -56,8 +57,10 @@ describe('usePrinter', () => {
     const { result } = renderHook(() => usePrinter(applyPrint, say))
     await waitFor(() => expect(result.current.printers).toHaveLength(1))
     act(() => result.current.selectPrinter('p1'))
+    // the profile's off-grid 0.13 layer height is snapped to the nearest quality value (0.12) so it
+    // names a real preset, and firstLayerMm is pinned to the inherited 0.2 (not the profile's value)
     expect(applyPrint).toHaveBeenCalledWith({
-      layerMm: 0.1,
+      layerMm: 0.12,
       firstLayerMm: 0.2,
       pitchMm: 0.15,
       nozzleMm: 0.6,

@@ -18,6 +18,135 @@ export interface SlicerTemplate {
   application: string
   /** the parsed project_settings.config */
   config: Record<string, unknown>
+  /** true only for the three shipped DEFAULT_*_TEMPLATE below. A user-imported template
+   *  (`parseTemplate`) never sets it. Must be a value on the object — NOT a reference-identity check —
+   *  because the template is structured-cloned across the Web Worker boundary (postMessage), which
+   *  breaks identity but preserves this flag. `projectConfigFor` reads it to decide whether to bundle
+   *  the quality preset's per-height settings (built-in) or just force our layer heights (custom). */
+  builtin?: boolean
+}
+
+/** The selectable quality levels for the layer-height dropdown: each layer height paired with the
+ *  Bambu process preset the built-in templates name as `print_settings_id`. All four were verified
+ *  against real `@BBL P2S` exports, each with a 0.2 mm first layer.
+ *
+ *  The preset names are written out in full — NOT derived by substituting into one format string —
+ *  so a different family can be dropped in per height later (e.g. a `"0.12mm Standard @BBL P2S"`)
+ *  without reworking a template literal. */
+export const QUALITY_LEVELS = [
+  { layerMm: 0.08, printSettingsId: '0.08mm High Quality @BBL P2S' },
+  { layerMm: 0.12, printSettingsId: '0.12mm High Quality @BBL P2S' },
+  { layerMm: 0.16, printSettingsId: '0.16mm High Quality @BBL P2S' },
+  { layerMm: 0.2, printSettingsId: '0.20mm High Quality @BBL P2S' },
+] as const
+
+/** The per-height process settings that actually differ between the four `X.XXmm High Quality @BBL
+ *  P2S` presets — extracted from real exports. Everything else in those presets is identical across
+ *  heights, so only this delta needs to travel with the file. `projectConfigFor` writes these into a
+ *  built-in export's config and registers them in `different_settings_to_system`, so the 3MF slices
+ *  with these exact values regardless of which preset is installed (the import can customize or lack
+ *  the named preset and our tunings still apply). Keys a template already registers deliberately
+ *  (the lithophane slow speeds, the flat top-shell choices) are skipped so they aren't clobbered.
+ *  Array values are the P2S nozzle-variant triples (length 3, matching every template's schema).
+ *
+ *  Settings that can't affect a relief or lithophane print are excluded even though they vary across
+ *  the presets: the three `support_*` keys (every built-in template has `enable_support: "0"`, and
+ *  these prints have no overhangs needing support — the vertical lithophane uses its own scaffold
+ *  meshes, not slicer supports) and `ironing_flow` (every template has `ironing_type: "no ironing"`),
+ *  so they would be inert registered no-ops. */
+export const QUALITY_DELTA: Record<string, Record<string, string | string[]>> = {
+  '0.08': {
+    bottom_color_penetration_layers: '7',
+    bottom_shell_layers: '7',
+    gap_infill_speed: ['210', '210', '210'],
+    inner_wall_speed: ['120', '120', '120'],
+    internal_solid_infill_speed: ['150', '150', '150'],
+    overhang_1_4_speed: ['0', '60', '60'],
+    overhang_2_4_speed: ['60', '30', '30'],
+    overhang_3_4_speed: ['40', '10', '10'],
+    overhang_4_4_speed: ['20', '10', '10'],
+    smooth_coefficient: '1',
+    sparse_infill_speed: ['150', '150', '150'],
+    top_color_penetration_layers: '9',
+    top_shell_layers: '9',
+    top_shell_thickness: '0.8',
+  },
+  '0.12': {
+    bottom_color_penetration_layers: '5',
+    bottom_shell_layers: '5',
+    gap_infill_speed: ['230', '230', '230'],
+    inner_wall_speed: ['150', '150', '150'],
+    internal_solid_infill_speed: ['180', '180', '180'],
+    overhang_1_4_speed: ['0', '60', '60'],
+    overhang_2_4_speed: ['60', '30', '30'],
+    overhang_3_4_speed: ['40', '10', '10'],
+    overhang_4_4_speed: ['20', '10', '10'],
+    smooth_coefficient: '1',
+    sparse_infill_speed: ['180', '180', '180'],
+    top_color_penetration_layers: '5',
+    top_shell_layers: '5',
+    top_shell_thickness: '0.6',
+  },
+  '0.16': {
+    bottom_color_penetration_layers: '4',
+    bottom_shell_layers: '4',
+    gap_infill_speed: ['250', '250', '250'],
+    inner_wall_speed: ['150', '150', '150'],
+    internal_solid_infill_speed: ['200', '200', '200'],
+    overhang_1_4_speed: ['60', '60', '60'],
+    overhang_2_4_speed: ['30', '30', '30'],
+    overhang_3_4_speed: ['10', '10', '10'],
+    overhang_4_4_speed: ['10', '10', '10'],
+    smooth_coefficient: '4',
+    sparse_infill_speed: ['200', '200', '200'],
+    top_color_penetration_layers: '6',
+    top_shell_layers: '6',
+    top_shell_thickness: '1',
+  },
+  '0.2': {
+    bottom_color_penetration_layers: '3',
+    bottom_shell_layers: '3',
+    gap_infill_speed: ['250', '250', '250'],
+    inner_wall_speed: ['150', '150', '150'],
+    internal_solid_infill_speed: ['200', '200', '200'],
+    overhang_1_4_speed: ['60', '60', '60'],
+    overhang_2_4_speed: ['30', '30', '30'],
+    overhang_3_4_speed: ['10', '10', '10'],
+    overhang_4_4_speed: ['10', '10', '10'],
+    smooth_coefficient: '4',
+    sparse_infill_speed: ['200', '200', '200'],
+    top_color_penetration_layers: '5',
+    top_shell_layers: '5',
+    top_shell_thickness: '1',
+  },
+}
+
+/** Selectable layer heights (mm) for the quality dropdown, derived from `QUALITY_LEVELS`. */
+export const QUALITY_LAYER_HEIGHTS = QUALITY_LEVELS.map((q) => q.layerMm)
+
+/** Every quality preset uses a 0.2 mm first layer (verified against real exports), so the first
+ *  layer is a fixed constant rather than a user setting — the terraced mesh and swap Z-heights are
+ *  built to it so they land on the slicer's layer boundaries. */
+export const QUALITY_FIRST_LAYER_MM = 0.2
+
+/** The `print_settings_id` a given layer height inherits from, looked up in `QUALITY_LEVELS`. The
+ *  input is snapped first (via `snapQualityLayer`) so an off-grid value still resolves to a real
+ *  preset rather than a non-existent one. */
+export function printSettingsIdFor(layerMm: number): string {
+  const snapped = snapQualityLayer(layerMm)
+  const level = QUALITY_LEVELS.find((q) => q.layerMm === snapped)
+  return (level ?? QUALITY_LEVELS[0]).printSettingsId
+}
+
+/** Snap a layer height to the nearest selectable quality value. A persisted (old free-input) or
+ *  printer-profile `layerMm` outside the dropdown set would otherwise name a non-existent preset
+ *  (`printSettingsIdFor(0.1)` → "0.10mm High Quality @BBL P2S") and, with the layer height no longer
+ *  written, slice at a height the mesh wasn't built for. Used when loading settings and selecting a
+ *  printer so only the four real quality heights ever reach export. */
+export function snapQualityLayer(layerMm: number): number {
+  return QUALITY_LAYER_HEIGHTS.reduce((best, mm) =>
+    Math.abs(mm - layerMm) < Math.abs(best - layerMm) ? mm : best,
+  )
 }
 
 export interface TemplateSummary {
@@ -28,7 +157,10 @@ export interface TemplateSummary {
 }
 
 /** Built-in template for RELIEF exports (and the generic baseline a custom import replaces). */
-export const DEFAULT_RELIEF_TEMPLATE = defaultReliefTemplate as SlicerTemplate
+export const DEFAULT_RELIEF_TEMPLATE: SlicerTemplate = {
+  ...(defaultReliefTemplate as SlicerTemplate),
+  builtin: true,
+}
 
 /** Built-in template for VERTICAL lithophane exports: the MakerWorld-reference Bambu P2S project on the
  *  stock `0.20mm Standard @BBL P2S` preset, carrying 16 deliberate overrides — 100% solid infill
@@ -39,7 +171,10 @@ export const DEFAULT_RELIEF_TEMPLATE = defaultReliefTemplate as SlicerTemplate
  *  them on import instead of snapping them to the preset defaults; `projectConfigFor` additionally
  *  registers the layer heights (see it — unregistered keys revert). Single translucent material; only
  *  slot 0 is recolored. */
-export const DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE = defaultLithophaneVertical as SlicerTemplate
+export const DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE: SlicerTemplate = {
+  ...(defaultLithophaneVertical as SlicerTemplate),
+  builtin: true,
+}
 
 /** Built-in template for FLAT lithophane exports: a genuine solid-infill Bambu P2S project optimized for
  *  a panel lying on the bed — 100% infill (light passes straight down through the layer stack, so sparse
@@ -47,7 +182,10 @@ export const DEFAULT_LITHOPHANE_VERTICAL_TEMPLATE = defaultLithophaneVertical as
  *  the image-bearing top face bumped to 8 top-shell layers. All of these deviate from the stock preset
  *  and are listed in `different_settings_to_system`, so Bambu keeps them on import rather than reverting
  *  to the stock 15% grid. Single translucent material; only slot 0 is recolored. */
-export const DEFAULT_LITHOPHANE_FLAT_TEMPLATE = defaultLithophaneFlat as SlicerTemplate
+export const DEFAULT_LITHOPHANE_FLAT_TEMPLATE: SlicerTemplate = {
+  ...(defaultLithophaneFlat as SlicerTemplate),
+  builtin: true,
+}
 
 /** The built-in template for the given mode/orientation, before any custom import: relief → the relief
  *  template; lithophane → the vertical or flat template per `lithophane.vertical`. App.tsx uses this
@@ -102,8 +240,11 @@ export function parseTemplate(bytes: Uint8Array): SlicerTemplate {
 
 /**
  * project_settings.config for an export: the template's config with the first N filament slots
- * recolored to the stack and the layer height forced to ours (so the swap heights land on layer
- * boundaries). Slots beyond the stack are left as the template had them (unused by the print).
+ * recolored to the stack. For the built-in templates we select the matching quality preset
+ * (`print_settings_id` from the dropdown's layer height) and bundle that preset's per-height
+ * settings (`QUALITY_DELTA`) plus the layer heights as registered overrides, so the slice matches
+ * the mesh even if the installed preset differs. For a custom imported template we only force our
+ * layer heights. Slots beyond the stack are left as the template had them (unused by the print).
  */
 export function projectConfigFor(
   t: SlicerTemplate,
@@ -117,17 +258,43 @@ export function projectConfigFor(
     if (i < color.length) color[i] = f.color.toUpperCase()
   })
   c.filament_colour = color
-  c.layer_height = String(p.layerMm)
-  c.initial_layer_print_height = String(p.firstLayerMm)
   // Bambu reloads the named process preset on import and only honours keys listed in
   // different_settings_to_system as overrides; keys absent from it snap back to the preset's
-  // value. Register our layer heights (the process slot is index 0) or they'd be ignored.
+  // value. The process slot is index 0.
   const diffs = Array.isArray(c.different_settings_to_system)
     ? [...(c.different_settings_to_system as string[])]
     : ['']
   const process = new Set((diffs[0] ?? '').split(';').filter(Boolean))
-  process.add('layer_height')
-  process.add('initial_layer_print_height')
+  if (t.builtin) {
+    // Built-in P2S templates: the dropdown's layer height picks the matching quality preset
+    // (print_settings_id) AND we bundle that preset's per-height settings as registered overrides,
+    // so the export slices with the exact tunings even if the installed preset differs or is
+    // missing. The mesh is built to this layer height + the fixed 0.2 mm first layer
+    // (QUALITY_FIRST_LAYER_MM), and both are written+registered so the swap Z-heights land on layer
+    // boundaries. Keys this template already registers deliberately (lithophane slow speeds, flat
+    // top-shell choices) are left untouched — skip them so the bundle can't clobber them.
+    const snapped = snapQualityLayer(p.layerMm)
+    c.print_settings_id = printSettingsIdFor(p.layerMm)
+    c.layer_height = String(snapped)
+    c.initial_layer_print_height = String(QUALITY_FIRST_LAYER_MM)
+    process.add('layer_height')
+    process.add('initial_layer_print_height')
+    for (const [k, v] of Object.entries(QUALITY_DELTA[String(snapped)] ?? {})) {
+      if (process.has(k)) continue // template pins this key on purpose — keep its value
+      c[k] = v
+      process.add(k)
+    }
+  } else {
+    // Custom imported template: we don't know its preset's layer heights, so keep forcing ours and
+    // registering them, as before, to keep the swap heights aligned to the mesh. Since the "First
+    // Layer" control is gone, firstLayerMm is the pinned 0.2 (QUALITY_FIRST_LAYER_MM) — the mesh is
+    // built to it and we register it, so the export is self-consistent; a custom preset's own first
+    // layer is intentionally overridden to 0.2 (its layer height still comes from p.layerMm).
+    c.layer_height = String(p.layerMm)
+    c.initial_layer_print_height = String(p.firstLayerMm)
+    process.add('layer_height')
+    process.add('initial_layer_print_height')
+  }
   diffs[0] = [...process].join(';')
   c.different_settings_to_system = diffs
   const warning =
