@@ -108,6 +108,30 @@ describe('end to end', () => {
     expect(overrides).toContain('initial_layer_print_height')
     expect(cfg.bottom_shell_layers).toBe('7') // 0.08 delta, bundled
     expect(overrides).toContain('bottom_shell_layers')
+    // The relief template is a solid-infill P2S profile tuned for a crisp terraced top: single-wall
+    // perimeters, 100% infill (no grid show-through under the color bands), zig-zag surfaces, a nearest
+    // seam, and no prime tower. Each deviates from the stock preset, so — same convention as the litho
+    // templates (see CLAUDE.md § 3MF export) — assert EVERY non-default key, both value AND its
+    // different_settings_to_system registration (unregistered = snaps back on import), and NEVER a value
+    // that merely matches the preset default. This map is the complete non-default set for this template
+    // (minus the bundled quality delta + layer heights asserted above). Array-valued keys compare [0].
+    const reliefOverrides: Record<string, string> = {
+      wall_loops: '1',
+      sparse_infill_density: '100%',
+      skin_infill_density: '100%',
+      skeleton_infill_density: '100%',
+      sparse_infill_pattern: 'zig-zag', // Bambu's internal name for "Rectilinear"
+      top_surface_pattern: 'zig-zag',
+      bottom_surface_pattern: 'zig-zag',
+      seam_position: 'nearest',
+      enable_prime_tower: '0',
+    }
+    const reliefReg = new Set(overrides)
+    for (const [k, v] of Object.entries(reliefOverrides)) {
+      const actual = Array.isArray(cfg[k]) ? cfg[k][0] : cfg[k]
+      expect(actual).toBe(v) // value
+      expect(reliefReg.has(k)).toBe(true) // registered, or it reverts on import
+    }
     // swap Z-heights land on layer tops built from the 0.2 mm first layer + 0.08 mm layers
     const swapsXml = strFromU8(files['Metadata/custom_gcode_per_layer.xml'])
     expect(swapsXml).toContain('top_z="0.6800"')
