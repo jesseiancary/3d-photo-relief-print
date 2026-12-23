@@ -76,8 +76,8 @@ describe('createHandler', () => {
     expect(done.triangles).toBeGreaterThan(0)
   })
 
-  // Heavier than the relief export: the lithophane path runs slopeLimit (64 Jacobi passes) on the
-  // full-res grid, so it needs headroom over the 5 s default — comfortable uninstrumented (~1 s), but
+  // Heavier than the relief export: the lithophane builds a smooth heightmap mesh (finer grid) and
+  // writes the 3MF, so it needs headroom over the 5 s default — comfortable uninstrumented (~1 s), but
   // v8 coverage + 39 parallel workers can push it past 5 s.
   it('exports a lithophane via the smooth heightmap path', () => {
     const { posts, handle } = harness()

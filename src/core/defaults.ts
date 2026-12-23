@@ -65,15 +65,6 @@ export const BORDER_MAX_MM = 5
 // Their shape is fixed; only the height (= the lithophane's) and position (welded to the two back
 // corner edges, by lithophane width) vary. No tunable dimensions live here.
 
-// Lithophane relief walls steeper than this angle (from horizontal) are spread into a ramp so the
-// slicer's support advisor doesn't flag near-vertical "sharp tails" as floating regions. ~70° stays
-// crisp but clearly non-vertical, and only the steepest cliffs are affected (gentler gradients are left
-// as-is). The cap is on orthogonal (4-neighbour) grey steps, so a diagonal mesh face across a corner
-// cliff can read a few degrees steeper (≈76° worst case) — still far below the original ~86° and fine
-// for the heuristic. Tune here and re-slice in Bambu to confirm. Applied lithophane-only in
-// pipeline.process.
-export const LITHO_MAX_SLOPE_DEG = 70
-
 // Default nozzle diameter (mm) — the migration backfill for settings/printers saved before the field
 // existed, and the manual-mode default. The common 0.4 mm nozzle.
 export const DEFAULT_NOZZLE_MM = 0.4

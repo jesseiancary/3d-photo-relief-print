@@ -1,10 +1,9 @@
 import {
-  LITHO_MAX_SLOPE_DEG,
   LITHO_PITCH_PER_NOZZLE,
   LITHO_VERTICAL_PITCH_FLOOR_MM,
   LITHO_VERTICAL_PITCH_FLOOR_PER_NOZZLE,
 } from './defaults'
-import { adjust, quantize, slopeLimit, type Gray } from './image'
+import { adjust, quantize, type Gray } from './image'
 import {
   cornerMask,
   fixPinches,
@@ -24,14 +23,7 @@ import {
   SCAFFOLD_Y_HALF,
   SCAFFOLD_Z_HALF,
 } from './scaffoldTemplate'
-import {
-  lithophaneRange,
-  lithophaneThickness,
-  planLithophane,
-  planTones,
-  toneLut,
-  type TonePlan,
-} from './tones'
+import { lithophaneThickness, planLithophane, planTones, toneLut, type TonePlan } from './tones'
 import type { Filament, LithophaneSettings, PrintSettings, Settings } from './types'
 
 /** The synthetic single filament a lithophane prints in (the translucent material). */
@@ -57,26 +49,18 @@ export interface Processed {
 export function process(src: Gray, s: Settings, mmPerPx: number): Processed {
   const adjusted = adjust(src, s.adjust, mmPerPx)
   if (s.mode === 'lithophane') {
-    // Soften the sharpest relief walls so Bambu's support advisor doesn't flag near-vertical "sharp
-    // tails" (a false positive — a heightmap on the bed can't actually float). Slope-limiting the grey
-    // is equivalent to limiting the thickness (the grey→thickness map is a monotonic affine), so the cap
-    // angle becomes a grey-step cap via the thickness range and the pitch (mmPerPx). Doing it here means
-    // both the preview (grayRGBA(adjusted)) and the exported mesh (lithophaneThickness → heightmapMesh)
-    // reflect the same surface. The discrete tone LUT/quantize/counts are relief-only, so skip them;
-    // `plan` still carries the level warnings the UI shows.
-    const { minZ, maxZ } = lithophaneRange(s.lithophane, s.print)
-    const range = maxZ - minZ
-    const maxGreyStep =
-      range > 0 ? (Math.tan((LITHO_MAX_SLOPE_DEG * Math.PI) / 180) * mmPerPx * 255) / range : 0
-    // The default 64-pass budget reaches the cap (within 8-bit rounding) down through the vertical
-    // pitch floor (LITHO_VERTICAL_PITCH_FLOOR_MM, 0.08 mm). The finest grid this runs on is a lithophane
-    // sampled at lithophanePitch(..., true) — the vertical export mesh, and now (handler.ts) the flat
-    // PREVIEW too, since the preview samples at that fine pitch for both orientations. That pitch is
-    // floored at 0.08 mm (see lithophanePitch), so this slope-limit path never sees a pitch below it, and
-    // a coarser pitch (larger maxGreyStep) only needs fewer passes, so the budget always reaches the cap.
+    // Lithophane prints a smooth heightmap: the adjusted grey maps straight to per-pixel thickness
+    // (lithophaneThickness → heightmapMesh), sharp edges and all. We deliberately do NOT slope-limit the
+    // surface. The thickness function is single-valued, so the steepest a cliff can reach is a vertical
+    // wall — it never folds into a true overhang. Printed flat, that wall is perpendicular to the bed and
+    // needs no support at any step height. Printed on edge, standing the panel up tips the steepest
+    // cliffs into overhangs (depth = the thickness range, maxMm − minMm), but reference lithophane
+    // exports keep every cliff sharp and slice/print with no support or warning; slope-limiting would
+    // only blur the crisp detail that carries the image. The discrete tone LUT/quantize/counts are
+    // relief-only, so skip them; `plan` still carries the level warnings the UI shows.
     return {
       plan: planLithophane(s.lithophane, s.print),
-      adjusted: range > 0 ? slopeLimit(adjusted, maxGreyStep) : adjusted,
+      adjusted,
       tones: new Uint8Array(0),
       counts: [],
     }

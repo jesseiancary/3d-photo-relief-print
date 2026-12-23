@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { maxNbrStep, meshBounds } from '@/test/helpers'
 
-import { defaultSettings, LITHO_MAX_SLOPE_DEG } from './defaults'
+import { defaultSettings } from './defaults'
 import { applyCornerAlpha, gridFor } from './image'
 import { checkManifold, cornerMask } from './mesh'
 import {
@@ -39,7 +39,7 @@ import {
   type SlicerTemplate,
 } from './template'
 import { write3mf } from './threemf'
-import { lithophaneLevelCount, lithophaneRange, planTones, type TonePlan } from './tones'
+import { lithophaneLevelCount, planTones, type TonePlan } from './tones'
 
 describe('end to end', () => {
   it('gradient image → watertight mesh → 3MF with swaps', () => {
@@ -582,29 +582,27 @@ describe('end to end', () => {
     expect(lithophanePitch({ ...print, nozzleMm: 0.2, layerMm: 0.04 }, true)).toBeCloseTo(0.08, 6)
   })
 
-  it('slope-limits the lithophane surface, and only the lithophane surface', () => {
+  it('does not soften the lithophane surface — it keeps the hard edge, same grey as relief', () => {
     const s = defaultSettings()
     s.print.heightIn = 1
     s.lithophane = { color: '#FFFFFF', minMm: 1.0, maxMm: 3.2, border: 0, vertical: false }
     const g = gridFor(120, 90, s.print.heightIn * 25.4, 0.2)
-    // a hard black/white cliff down the middle — the worst case for near-vertical relief walls
+    // a hard black/white cliff down the middle — the worst case for a near-vertical relief wall
     const data = new Uint8Array(g.cols * g.rows)
     for (let y = 0; y < g.rows; y++)
       for (let x = 0; x < g.cols; x++) data[y * g.cols + x] = x < g.cols / 2 ? 0 : 255
     const src = { w: g.cols, h: g.rows, data }
 
-    // the grey-step cap process() derives from the ~70° angle, the UI pitch, and the thickness range
-    const { minZ, maxZ } = lithophaneRange(s.lithophane, s.print)
-    const cap = (Math.tan((LITHO_MAX_SLOPE_DEG * Math.PI) / 180) * g.mmPerPx * 255) / (maxZ - minZ)
-
     const litho = process(src, { ...s, mode: 'lithophane' }, g.mmPerPx)
     const relief = process(src, { ...s, mode: 'relief' }, g.mmPerPx)
 
-    // lithophane: the cliff is spread so no neighbour step exceeds the cap (small rounding slack)
-    expect(maxNbrStep(litho.adjusted)).toBeLessThanOrEqual(Math.ceil(cap) + 1)
-    // relief is NOT slope-limited: its adjusted grey keeps the hard edge, far steeper than the cap
-    expect(maxNbrStep(relief.adjusted)).toBeGreaterThan(cap * 2)
-    // the softened surface is still a watertight solid
+    // The cliff survives `adjust` as a near-full-scale step (median/sharpen keep hard edges) — this is
+    // what makes the equality assertion below meaningful: a reintroduced limiter would ramp it away.
+    expect(maxNbrStep(litho.adjusted)).toBeGreaterThan(200)
+    // Lithophane no longer slope-limits the surface: its adjusted grey is byte-for-byte the relief
+    // grey (both are just `adjust`), so the sharp cliff survives instead of being ramped into a blur.
+    expect(Array.from(litho.adjusted.data)).toEqual(Array.from(relief.adjusted.data))
+    // The sharp edge still yields a watertight solid (a near-vertical wall is fine to mesh and print).
     const { mesh } = buildLithophaneMesh(litho.adjusted, g.cols, g.rows, s, g.mmPerPx)
     expect(checkManifold(mesh).bad).toBe(0)
   })
