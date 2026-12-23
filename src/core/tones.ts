@@ -258,8 +258,8 @@ export function planLithophane(l: LithophaneSettings, p: PrintSettings): TonePla
 
 /**
  * The lithophane's thickness span (mm): minZ clamped to the thinnest printable point (the first layer),
- * maxZ at/above it. Single source of truth for the brightness→thickness map, shared by
- * `lithophaneThickness` and the slope-limit cap derivation in pipeline.process.
+ * maxZ at/above it. Single source of truth for the brightness→thickness map, used by
+ * `lithophaneThickness`.
  */
 export function lithophaneRange(
   l: LithophaneSettings,
@@ -273,7 +273,7 @@ export function lithophaneRange(
  * Continuous per-pixel lithophane thickness (mm) for the SMOOTH heightmap mesh. Linear
  * brightness→thickness, deliberately NOT snapped to layer tops (sub-layer detail is the point; the slicer
  * quantizes). `thickness = minZ + (1 - v/255)·(maxZ - minZ)`. Gray is already post-levels/gamma from
- * `adjust` (and, for the printed mesh, slope-limited in pipeline.process).
+ * `adjust`; the surface is used as-is (no slope-limiting), so sharp cliffs print as sharp walls.
  */
 export function lithophaneThickness(
   adjusted: Gray,
